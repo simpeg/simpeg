@@ -16,6 +16,8 @@ from simpeg.electromagnetics.time_domain.sources import (
     TrapezoidWaveform,
     TriangularWaveform,
     VTEMWaveform,
+    FullDutySawtoothWaveform,
+    FullDutySquareWaveform,
 )
 
 
@@ -662,3 +664,29 @@ class TestExponentialWaveform(unittest.TestCase):
 def test_simple_source():
     waveform = StepOffWaveform()
     assert waveform.eval(0.0) == 1.0
+
+
+class TestFullDutySawtoothWaveform(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.times = np.linspace(start=-1.5, stop=1.0, num=11)
+
+    def test_waveform(self):
+        my_waveform = FullDutySawtoothWaveform(operating_frequency=0.5)
+        result = [my_waveform.eval(t) for t in self.times]
+        expected = np.array([0, 0.5, 1, 0.5, 0.0, -0.5, -1, -0.5, 0, 0.5, 1])
+
+        assert_array_almost_equal(result, expected)
+
+
+class TestFullDutySquareWaveform(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.times = np.linspace(start=-0.25, stop=0.25, num=11)
+
+    def test_waveform(self):
+        my_waveform = FullDutySquareWaveform(operating_frequency=2.0)
+        result = [my_waveform.eval(t) for t in self.times]
+        expected = np.array([1, -1, -1, -1, -1, -1, 1, 1, 1, 1, 1])
+
+        assert_array_almost_equal(result, expected)

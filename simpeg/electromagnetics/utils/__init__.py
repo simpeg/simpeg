@@ -27,6 +27,7 @@ Waveform Utilities
   k
   VTEMFun
   convolve_with_waveform
+  generate_diffusive_time_steps
 
 """
 
