@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 from simpeg.electromagnetics.utils import generate_diffusive_time_steps
 
+
 def test_generate_diffusive_time_steps_output_properties():
     """Verify output shape, dtype, total duration, and step progression."""
     time_length = 1.5
