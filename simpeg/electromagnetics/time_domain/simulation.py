@@ -157,6 +157,10 @@ class BaseTDEMSimulation(BaseTimeSimulation, BaseEMSimulation):
         Ainv = self._stored_factors.get(key, None)
         if Ainv is None:
             if not self.store_factors:
+                # Not storing factors, so drop the previous factor before building
+                # this one. Its memory is only freed if the caller has already
+                # released its own reference (the `del` in `fields`, `Jvec` and
+                # `Jtvec`).
                 self._stored_factors = {}
             A = self.getAdiag(tInd)
             if self.verbose:
