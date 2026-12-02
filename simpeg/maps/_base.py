@@ -1227,6 +1227,10 @@ class Wires(object):
                 "You provided: {}".format(arg)
             )
 
+        self._nP = next(
+            (wire.nP for _, wire in args if isinstance(wire, Projection)),
+            int(sum(size for _, size in args if isinstance(size, (int, np.integer)))),
+        )
         start = 0
         maps = []
         for arg in args:
