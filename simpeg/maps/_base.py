@@ -1217,7 +1217,8 @@ class Wires(object):
 
     """
 
-    def __init__(self, *args):
+    def __init__(self, *args: tuple[str, int | Projection]):
+        arg_type = None
         for arg in args:
             assert (
                 isinstance(arg, tuple)
@@ -1228,6 +1229,14 @@ class Wires(object):
                 "Each wire needs to be a tuple: (name, length) or (name, Projection). "
                 "You provided: {}".format(arg)
             )
+            if arg_type is None:
+                arg_type = type(arg[1])
+            elif arg_type is not type(arg[1]):
+                raise TypeError(
+                    "All second argument to define wires must be of the same type. You provided: {} and {}".format(
+                        arg_type, type(arg[1])
+                    )
+                )
 
         self._nP = next(
             (wire.nP for _, wire in args if isinstance(wire, Projection)),
