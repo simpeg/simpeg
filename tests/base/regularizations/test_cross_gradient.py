@@ -314,6 +314,81 @@ class CrossGradientTree3D(unittest.TestCase):
         np.testing.assert_allclose(Wv, W @ v)
 
 
+class CrossGradientTree3DProjection(unittest.TestCase):
+    def setUp(self):
+        dh = 1.0
+        nx = 16
+        ny = 16
+        nz = 16
+
+        hx = [(dh, nx)]
+        hy = [(dh, ny)]
+        hz = [(dh, nz)]
+        mesh = TreeMesh([hx, hy, hz], "CNN")
+        mesh.insert_cells([5, 5, 5], [4])
+
+        # reg
+        actv = np.ones(len(mesh), dtype=bool)
+
+        # projections
+        mask = np.zeros(mesh.nC * 3, dtype=bool)
+        mask[: mesh.nC] = True
+        proj_1 = maps.Projection(mesh.nC * 3, mask)
+
+        mask = np.zeros(mesh.nC * 3, dtype=bool)
+        mask[-mesh.nC :] = True
+        proj_2 = maps.Projection(mesh.nC * 3, mask)
+
+        # maps
+        wires = maps.Wires(("m1", proj_1), ("m2", proj_2))
+
+        cross_grad = regularization.CrossGradient(
+            mesh, wire_map=wires, active_cells=actv
+        )
+
+        self.mesh = mesh
+        self.cross_grad = cross_grad
+
+    def test_order_approximate_hessian(self):
+        """
+
+        Test deriv and deriv2 matrix of cross-gradient with approx_hessian=True
+
+        """
+        cross_grad = self.cross_grad
+        cross_grad.approx_hessian = True
+        self.assertTrue(cross_grad.test(random_seed=10))
+
+    def test_order_full_hessian(self):
+        """
+
+        Test deriv and deriv2 matrix of cross-gradient with approx_hessian=True
+
+        """
+        cross_grad = self.cross_grad
+        cross_grad.approx_hessian = False
+        self.assertTrue(cross_grad._test_deriv(random_seed=10))
+        self.assertTrue(cross_grad._test_deriv2(random_seed=10, expectedOrder=2))
+
+    def test_deriv2_no_arg(self):
+        np.random.seed(10)
+        m = np.random.randn(3 * len(self.mesh))
+
+        cross_grad = self.cross_grad
+
+        v = np.random.rand(len(m))
+
+        cross_grad.approx_hessian = False
+        W = cross_grad.deriv2(m)
+        Wv = cross_grad.deriv2(m, v)
+        np.testing.assert_allclose(Wv, W @ v)
+
+        cross_grad.approx_hessian = True
+        W = cross_grad.deriv2(m)
+        Wv = cross_grad.deriv2(m, v)
+        np.testing.assert_allclose(Wv, W @ v)
+
+
 class TestCrossProduct2D:
     """
     Test the ``_cross_product_2d`` private function.
