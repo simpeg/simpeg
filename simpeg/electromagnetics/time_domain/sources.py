@@ -1041,8 +1041,8 @@ class ExponentialWaveform(BaseWaveform):
         return np.r_[self.start_time, self.peak_time, self.off_time]
 
 
-class FullDutySawtoothWaveform(BaseWaveform):
-    """Well-regulated sawtooth waveform with a 100% duty cycle.
+class FullDutyTriangularWaveform(BaseWaveform):
+    """Well-regulated triangular waveform with a 100% duty cycle.
 
     Parameters
     ----------

@@ -66,7 +66,7 @@ Waveforms
   sources.TriangularWaveform
   sources.QuarterSineRampOnWaveform
   sources.HalfSineWaveform
-  sources.FullDutySawtoothWaveform
+  sources.FullDutyTriangularWaveform
   sources.FullDutySquareWaveform
 
 Sources

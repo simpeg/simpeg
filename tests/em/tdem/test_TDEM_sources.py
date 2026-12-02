@@ -16,7 +16,7 @@ from simpeg.electromagnetics.time_domain.sources import (
     TrapezoidWaveform,
     TriangularWaveform,
     VTEMWaveform,
-    FullDutySawtoothWaveform,
+    FullDutyTriangularWaveform,
     FullDutySquareWaveform,
 )
 
@@ -689,14 +689,14 @@ def test_simple_source():
     assert waveform.eval(0.0) == 1.0
 
 
-class TestFullDutySawtoothWaveform:
-    """Tests for FullDutySawtoothWaveform."""
+class TestFullDutyTriangularWaveform:
+    """Tests for FullDutyTriangularWaveform."""
 
     times = np.linspace(start=-1.5, stop=1.0, num=11)
 
     def test_waveform(self):
         """Test waveform eval."""
-        my_waveform = FullDutySawtoothWaveform(operating_frequency=0.5)
+        my_waveform = FullDutyTriangularWaveform(operating_frequency=0.5)
         result = [my_waveform.eval(t) for t in self.times]
         expected = np.array([0, 0.5, 1, 0.5, 0.0, -0.5, -1, -0.5, 0, 0.5, 1])
 
