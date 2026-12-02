@@ -181,7 +181,7 @@ data_object = data.Data(survey, dobs=dobs, noise_floor=uncertainties)
 inv_thicknesses = np.logspace(0, 1.5, 25)
 
 # Define a mesh for plotting and regularization.
-mesh = TensorMesh([(np.r_[inv_thicknesses, inv_thicknesses[-1]])], "0")
+mesh = TensorMesh([np.r_[inv_thicknesses, inv_thicknesses[-1]]], "0")
 
 
 #################################################################
@@ -244,7 +244,7 @@ reg.norms = [0, 0]
 
 # Define how the optimization problem is solved. Here we will use an inexact
 # Gauss-Newton approach that employs the conjugate gradient solver.
-opt = optimization.ProjectedGNCG(maxIter=50, maxIterLS=20, maxIterCG=30, tolCG=1e-3)
+opt = optimization.ProjectedGNCG(maxIter=50, maxIterLS=20, cg_maxiter=30, cg_rtol=1e-3)
 
 # Define the inverse problem
 inv_prob = inverse_problem.BaseInvProblem(dmis, reg, opt)
@@ -267,12 +267,10 @@ starting_beta = directives.BetaEstimate_ByEig(beta0_ratio=1e1)
 update_Jacobi = directives.UpdatePreconditioner()
 
 # Options for outputting recovered models and predicted data for each beta.
-save_iteration = directives.SaveOutputEveryIteration(save_txt=False)
+save_iteration = directives.SaveOutputEveryIteration(on_disk=False)
 
 # Directive for the IRLS
-update_IRLS = directives.Update_IRLS(
-    max_irls_iterations=30, minGNiter=1, coolEpsFact=1.5, update_beta=True
-)
+update_IRLS = directives.UpdateIRLS(max_irls_iterations=30, irls_cooling_factor=1.5)
 
 # Updating the preconditionner if it is model dependent.
 update_jacobi = directives.UpdatePreconditioner()

@@ -1,3 +1,6 @@
+"""Tests for mapping objects."""
+
+from copy import deepcopy
 import numpy as np
 import unittest
 import discretize
@@ -5,8 +8,15 @@ import pytest
 import scipy.sparse as sp
 
 from simpeg import maps, models, utils
-from discretize.utils import mesh_builder_xyz, refine_tree_xyz, active_from_xyz
+from discretize.utils import mesh_builder_xyz, active_from_xyz
 import inspect
+
+from simpeg.maps._parametric import (
+    BaseParametric,
+    ParametricLayer,
+    ParametricBlock,
+    ParametricEllipsoid,
+)
 
 TOL = 1e-14
 
@@ -24,7 +34,10 @@ REMOVED_IGNORE = [
 MAPS_TO_EXCLUDE_2D = [
     "ComboMap",
     "ActiveCells",
+    "EffectiveSusceptibilityMap",
     "InjectActiveCells",
+    "InjectActiveFaces",
+    "InjectActiveEdges",
     "LogMap",
     "LinearMap",
     "ReciprocalMap",
@@ -51,7 +64,10 @@ MAPS_TO_EXCLUDE_2D = [
 MAPS_TO_EXCLUDE_3D = [
     "ComboMap",
     "ActiveCells",
+    "EffectiveSusceptibilityMap",
     "InjectActiveCells",
+    "InjectActiveFaces",
+    "InjectActiveEdges",
     "LogMap",
     "LinearMap",
     "ReciprocalMap",
@@ -78,6 +94,7 @@ MAPS_TO_EXCLUDE_3D = [
 
 
 def test_IdentityMap_init():
+    """Test for IdentityMap."""
     m = maps.IdentityMap()
     assert m.nP == "*"
 
@@ -98,8 +115,108 @@ def test_IdentityMap_init():
         maps.IdentityMap(nP="x")
 
 
+def test_combomap_shape_propagation():
+    # A map created without a fixed nP has shape ('*', '*') and should
+    # pick up a concrete dimension from a neighboring mapping.
+    free_map = maps.ExpMap()
+    fixed_map = maps.Projection(1, np.zeros(5, dtype=int))
+
+    combo = maps.ComboMap([free_map, fixed_map])
+    assert combo.shape == (5, 1)
+    assert combo.nP == 1
+
+    # propagation should cascade through several free maps chained together
+    combo = maps.ComboMap([maps.ExpMap(), maps.ExpMap(), fixed_map])
+    assert combo.shape == (5, 1)
+
+    # a chain made entirely of free maps stays unresolved
+    combo = maps.ComboMap([maps.ExpMap(), maps.ExpMap()])
+    assert combo.shape == ("*", "*")
+    assert combo.nP == "*"
+
+    # nesting an already-resolved ComboMap inside another should not lose
+    # the resolved dimension
+    inner = maps.ComboMap([maps.ExpMap(), fixed_map])
+    outer = maps.ComboMap([maps.ExpMap(), inner])
+    assert outer.shape == (5, 1)
+
+    # genuine mismatches between fixed dimensions must still raise, even
+    # when a free map sits between them
+    with pytest.raises(ValueError):
+        maps.ComboMap(
+            [maps.Projection(3, np.zeros(2, dtype=int)), maps.ExpMap(), fixed_map]
+        )
+
+
+def test_combomap_shape_is_cached():
+    fixed_map = maps.Projection(1, np.zeros(5, dtype=int))
+    combo = maps.ComboMap([maps.ExpMap(), fixed_map])
+    assert combo.shape == (5, 1)
+
+    # reassigning .maps must recompute (and re-cache) the shape
+    combo.maps = [maps.IdentityMap(nP=3)]
+    assert combo.shape == (3, 3)
+
+    # .maps is a tuple, so it can't be mutated in place in a way that
+    # would make the cached shape stale; reassignment is required instead
+    assert isinstance(combo.maps, tuple)
+    with pytest.raises(AttributeError):
+        combo.maps.append(maps.ExpMap())
+
+    # mutating the original list passed in does not affect the stored maps
+    original = [maps.ExpMap(), fixed_map]
+    combo = maps.ComboMap(original)
+    original.append(maps.IdentityMap(nP=99))
+    assert combo.shape == (5, 1)
+    assert len(combo.maps) == 2
+
+
+def test_combomap_maps_validation():
+    with pytest.raises(ValueError):
+        maps.ComboMap([])
+
+    with pytest.raises(TypeError):
+        maps.ComboMap([maps.ExpMap(), "not a map"])
+
+    with pytest.raises(ValueError):
+        maps.ComboMap([maps.IdentityMap(nP=3), maps.IdentityMap(nP=5)])
+
+    # a single mapping (not wrapped in a list) is also accepted
+    combo = maps.ComboMap(maps.ExpMap(nP=4))
+    assert combo.shape == (4, 4)
+
+
+def test_summap_shape_propagation():
+    summap = maps.SumMap([maps.ExpMap(), maps.IdentityMap(nP=7)])
+    assert summap.shape == (7, 7)
+    assert summap.nP == 7
+
+    summap = maps.SumMap([maps.ExpMap(), maps.ExpMap()])
+    assert summap.shape == ("*", "*")
+    assert summap.nP == "*"
+
+    # .maps is an immutable tuple, decoupled from the list passed in
+    assert isinstance(summap.maps, tuple)
+    original = [maps.ExpMap(), maps.IdentityMap(nP=7)]
+    summap = maps.SumMap(original)
+    original.append(maps.IdentityMap(nP=99))
+    assert summap.shape == (7, 7)
+    assert len(summap.maps) == 2
+
+
+def test_summap_maps_validation():
+    with pytest.raises(ValueError):
+        maps.SumMap([])
+
+    with pytest.raises(ValueError):
+        maps.SumMap([maps.IdentityMap(nP=3), maps.IdentityMap(nP=5)])
+
+
 class MapTests(unittest.TestCase):
+    """Tests for mappings."""
+
     def setUp(self):
+        """Set up function."""
         maps2test2D = [M for M in dir(maps) if M not in MAPS_TO_EXCLUDE_2D]
         maps2test3D = [M for M in dir(maps) if M not in MAPS_TO_EXCLUDE_3D]
 
@@ -128,22 +245,27 @@ class MapTests(unittest.TestCase):
         self.meshCyl = discretize.CylindricalMesh([10.0, 1.0, 10.0], x0="00C")
 
     def test_transforms2D(self):
+        """Test transform for 2D."""
         for M in self.maps2test2D:
             self.assertTrue(M(self.mesh2).test(random_seed=42))
 
     def test_transforms2Dvec(self):
+        """Test transform for 2D vector."""
         for M in self.maps2test2D:
             self.assertTrue(M(self.mesh2).test(random_seed=42))
 
     def test_transforms3D(self):
+        """Test transfom 3D."""
         for M in self.maps2test3D:
             self.assertTrue(M(self.mesh3).test(random_seed=42))
 
     def test_transforms3Dvec(self):
+        """Test transform for 3D vector."""
         for M in self.maps2test3D:
             self.assertTrue(M(self.mesh3).test(random_seed=42))
 
     def test_invtransforms2D(self):
+        """Test for inverse transform in 2D."""
         for M in self.maps2test2D:
             print("Testing Inverse {0}".format(str(M.__name__)))
             mapping = M(self.mesh2)
@@ -162,6 +284,7 @@ class MapTests(unittest.TestCase):
                 pass
 
     def test_invtransforms3D(self):
+        """Test for inverse transform in 3D."""
         for M in self.maps2test3D:
             print("Testing Inverse {0}".format(str(M.__name__)))
 
@@ -182,75 +305,48 @@ class MapTests(unittest.TestCase):
                 pass
 
     def test_ParametricCasingAndLayer(self):
+        """Test parametric casing with layer."""
         mapping = maps.ParametricCasingAndLayer(self.meshCyl)
         m = np.r_[-2.0, 1.0, 6.0, 2.0, -0.1, 0.2, 0.5, 0.2, -0.2, 0.2]
-        self.assertTrue(mapping.test(m=m))
+        self.assertTrue(mapping.test(m=m, random_seed=42))
 
     def test_ParametricBlock2D(self):
+        """Test parametric 2D block map."""
         mesh = discretize.TensorMesh([np.ones(30), np.ones(20)], x0=np.array([-15, -5]))
         mapping = maps.ParametricBlock(mesh)
         # val_background,val_block, block_x0, block_dx, block_y0, block_dy
         m = np.r_[-2.0, 1.0, -5, 10, 5, 4]
-        self.assertTrue(mapping.test(m=m))
+        self.assertTrue(mapping.test(m=m, random_seed=42))
 
     def test_transforms_logMap_reciprocalMap(self):
-        # Note that log/reciprocal maps can be kinda finicky, so we are being
-        # explicit about the random seed.
-
-        v2 = np.r_[
-            0.40077291, 0.1441044, 0.58452314, 0.96323738, 0.01198519, 0.79754415
-        ]
-        dv2 = np.r_[
-            0.80653921, 0.13132446, 0.4901117, 0.03358737, 0.65473762, 0.44252488
-        ]
-        v3 = np.r_[
-            0.96084865,
-            0.34385186,
-            0.39430044,
-            0.81671285,
-            0.65929109,
-            0.2235217,
-            0.87897526,
-            0.5784033,
-            0.96876393,
-            0.63535864,
-            0.84130763,
-            0.22123854,
-        ]
-        dv3 = np.r_[
-            0.96827838,
-            0.26072111,
-            0.45090749,
-            0.10573893,
-            0.65276365,
-            0.15646586,
-            0.51679682,
-            0.23071984,
-            0.95106218,
-            0.14201845,
-            0.25093564,
-            0.3732866,
-        ]
-
+        """Test transform log-map reciprocal map."""
         mapping = maps.LogMap(self.mesh2)
-        self.assertTrue(mapping.test(m=v2, dx=dv2))
+        self.assertTrue(mapping.test(random_seed=42))
         mapping = maps.LogMap(self.mesh3)
-        self.assertTrue(mapping.test(m=v3, dx=dv3))
+        self.assertTrue(mapping.test(random_seed=42))
 
         mapping = maps.ReciprocalMap(self.mesh2)
-        self.assertTrue(mapping.test(m=v2, dx=dv2))
+        self.assertTrue(mapping.test(random_seed=42))
         mapping = maps.ReciprocalMap(self.mesh3)
-        self.assertTrue(mapping.test(m=v3, dx=dv3))
+        self.assertTrue(mapping.test(random_seed=42))
+
+    def test_EffectiveSusceptibilityMap(self):
+        """Test effective susceptibility map."""
+        mapping = maps.EffectiveSusceptibilityMap(50000.0, mesh=self.mesh3)
+        self.assertTrue(mapping.test(random_seed=42))
 
     def test_Mesh2MeshMap(self):
+        """Test mesh to mesh map for scalar."""
         mapping = maps.Mesh2Mesh([self.mesh22, self.mesh2])
         self.assertTrue(mapping.test(random_seed=42))
 
     def test_Mesh2MeshMapVec(self):
+        """Test Mesh2Mesh mapping for vector."""
         mapping = maps.Mesh2Mesh([self.mesh22, self.mesh2])
         self.assertTrue(mapping.test(random_seed=42))
 
     def test_mapMultiplication(self):
+        """Test map multiplication."""
         M = discretize.TensorMesh([2, 3])
         expMap = maps.ExpMap(M)
         vertMap = maps.SurjectVertical1D(M)
@@ -282,6 +378,7 @@ class MapTests(unittest.TestCase):
         self.assertRaises(ValueError, lambda: combo * np.ones((100, 5)))
 
     def test_activeCells(self):
+        """Test active cells."""
         M = discretize.TensorMesh([2, 4], "0C")
         for actMap in [
             maps.InjectActiveCells(M, M.cell_centers_y <= 0, 10, nC=M.shape_cells[1]),
@@ -297,6 +394,7 @@ class MapTests(unittest.TestCase):
             self.assertLess((mod.transformDeriv - combo.deriv(m)).toarray().sum(), TOL)
 
     def test_tripleMultiply(self):
+        """Test triple multiply mapping."""
         M = discretize.TensorMesh([2, 4], "0C")
         expMap = maps.ExpMap(M)
         vertMap = maps.SurjectVertical1D(M)
@@ -326,6 +424,7 @@ class MapTests(unittest.TestCase):
         self.assertRaises(ValueError, lambda: actMap * vertMap * expMap)
 
     def test_map2Dto3D_x(self):
+        """Test Surject2Dto3D x."""
         M2 = discretize.TensorMesh([2, 4])
         M3 = discretize.TensorMesh([3, 2, 4])
         m = np.random.rand(int(M2.nC))
@@ -341,6 +440,7 @@ class MapTests(unittest.TestCase):
             )
 
     def test_map2Dto3D_y(self):
+        """Test Surject2Dto3D."""
         M2 = discretize.TensorMesh([3, 4])
         M3 = discretize.TensorMesh([3, 2, 4])
         m = np.random.rand(M2.nC)
@@ -356,6 +456,7 @@ class MapTests(unittest.TestCase):
             )
 
     def test_map2Dto3D_z(self):
+        """Test map 2D to 3D z."""
         M2 = discretize.TensorMesh([3, 2])
         M3 = discretize.TensorMesh([3, 2, 4])
         m = np.random.rand(M2.nC)
@@ -371,22 +472,28 @@ class MapTests(unittest.TestCase):
             )
 
     def test_ParametricPolyMap(self):
+        """Test parametric poly map."""
         M2 = discretize.TensorMesh([np.ones(10), np.ones(10)], "CN")
         mParamPoly = maps.ParametricPolyMap(M2, 2, logSigma=True, normal="Y")
-        self.assertTrue(mParamPoly.test(m=np.r_[1.0, 1.0, 0.0, 0.0, 0.0]))
+        self.assertTrue(
+            mParamPoly.test(m=np.r_[1.0, 1.0, 0.0, 0.0, 0.0], random_seed=42)
+        )
 
     def test_ParametricSplineMap(self):
+        """Test parametric spline map."""
         M2 = discretize.TensorMesh([np.ones(10), np.ones(10)], "CN")
         x = M2.cell_centers_x
         mParamSpline = maps.ParametricSplineMap(M2, x, normal="Y", order=1)
         self.assertTrue(mParamSpline.test(random_seed=42))
 
     def test_parametric_block(self):
+        """Test parametric block."""
         M1 = discretize.TensorMesh([np.ones(10)], "C")
         block = maps.ParametricBlock(M1)
         self.assertTrue(
             block.test(
-                m=np.hstack([np.random.rand(2), np.r_[M1.x0, 2 * M1.h[0].min()]])
+                m=np.hstack([np.random.rand(2), np.r_[M1.x0, 2 * M1.h[0].min()]]),
+                random_seed=42,
             )
         )
 
@@ -400,7 +507,8 @@ class MapTests(unittest.TestCase):
                         np.r_[M2.x0[0], 2 * M2.h[0].min()],
                         np.r_[M2.x0[1], 4 * M2.h[1].min()],
                     ]
-                )
+                ),
+                random_seed=42,
             )
         )
 
@@ -415,11 +523,13 @@ class MapTests(unittest.TestCase):
                         np.r_[M3.x0[1], 4 * M3.h[1].min()],
                         np.r_[M3.x0[2], 5 * M3.h[2].min()],
                     ]
-                )
+                ),
+                random_seed=42,
             )
         )
 
     def test_parametric_ellipsoid(self):
+        """Test parametric ellipsoid."""
         M2 = discretize.TensorMesh([np.ones(10), np.ones(20)], "CC")
         block = maps.ParametricEllipsoid(M2)
         self.assertTrue(
@@ -430,7 +540,8 @@ class MapTests(unittest.TestCase):
                         np.r_[M2.x0[0], 2 * M2.h[0].min()],
                         np.r_[M2.x0[1], 4 * M2.h[1].min()],
                     ]
-                )
+                ),
+                random_seed=42,
             )
         )
 
@@ -445,11 +556,13 @@ class MapTests(unittest.TestCase):
                         np.r_[M3.x0[1], 4 * M3.h[1].min()],
                         np.r_[M3.x0[2], 5 * M3.h[2].min()],
                     ]
-                )
+                ),
+                random_seed=42,
             )
         )
 
     def test_sum(self):
+        """Test sum mapping."""
         M2 = discretize.TensorMesh([np.ones(10), np.ones(20)], "CC")
         block = maps.ParametricEllipsoid(M2) * maps.Projection(
             7, np.r_[1, 2, 3, 4, 5, 6]
@@ -471,10 +584,11 @@ class MapTests(unittest.TestCase):
 
         self.assertTrue(np.all(summap0 * m0 == summap1 * m0))
 
-        self.assertTrue(summap0.test(m=m0))
-        self.assertTrue(summap1.test(m=m0))
+        self.assertTrue(summap0.test(m=m0, random_seed=42))
+        self.assertTrue(summap1.test(m=m0, random_seed=42))
 
     def test_surject_units(self):
+        """Test surjection units."""
         M2 = discretize.TensorMesh([np.ones(10), np.ones(20)], "CC")
         unit1 = M2.gridCC[:, 0] < 0
         unit2 = M2.gridCC[:, 0] >= 0
@@ -486,9 +600,10 @@ class MapTests(unittest.TestCase):
 
         self.assertTrue(np.all(m1[unit1] == 0))
         self.assertTrue(np.all(m1[unit2] == 1))
-        self.assertTrue(surject_units.test(m=m0))
+        self.assertTrue(surject_units.test(m=m0, random_seed=42))
 
     def test_Projection(self):
+        """Test projection."""
         nP = 10
         m = np.arange(nP)
         self.assertTrue(np.all(maps.Projection(nP, slice(5)) * m == m[:5]))
@@ -511,9 +626,7 @@ class MapTests(unittest.TestCase):
         mapping.test(random_seed=42)
 
     def test_Tile(self):
-        """
-        Test for TileMap
-        """
+        """Test for TileMap."""
         rxLocs = np.random.randn(3, 3) * 20
         h = [5, 5, 5]
         padDist = np.ones((3, 2)) * 100
@@ -524,14 +637,11 @@ class MapTests(unittest.TestCase):
             local_mesh = mesh_builder_xyz(
                 rxLocs, h, padding_distance=padDist, mesh_type="tree"
             )
-            local_mesh = refine_tree_xyz(
-                local_mesh,
-                rxLocs[ii, :].reshape((1, -1)),
-                method="radial",
-                octree_levels=[1],
+            local_mesh.refine_points(
+                points=rxLocs[ii, :].reshape((1, -1)),
+                padding_cells_by_level=[1],
                 finalize=True,
             )
-
             local_meshes.append(local_mesh)
 
         mesh = mesh_builder_xyz(rxLocs, h, padding_distance=padDist, mesh_type="tree")
@@ -564,7 +674,40 @@ class MapTests(unittest.TestCase):
 
             self.assertTrue((local_mass - total_mass) / total_mass < 1e-8)
 
+    def test_Tile_finer_local(self):
+        """
+        TileMap should volume-average correctly even when the local mesh is
+        finer than the global mesh in part of the domain. The center-assignment
+        approach used previously left holes (cells dropped from local_active)
+        and scaled the surviving cells by the global/local volume ratio.
+        """
+        hx = np.ones(4)
+        global_mesh = discretize.TreeMesh([hx, hx], diagonal_balance=False)
+        global_mesh.refine(1, diagonal_balance=False)
+        local_mesh = discretize.TreeMesh([hx, hx], diagonal_balance=False)
+        local_mesh.refine(2, diagonal_balance=False)  # finer than the global mesh
+
+        active = np.ones(global_mesh.nC, dtype=bool)
+        tile_map = maps.TileMap(global_mesh, active, local_mesh)
+
+        # no holes: every local cell overlapping the (fully active) global mesh
+        # must remain active
+        self.assertEqual(tile_map.local_active.sum(), local_mesh.nC)
+
+        # a constant model must map to the same constant (no scaling blowup)
+        out = tile_map * np.ones(global_mesh.nC)
+        np.testing.assert_allclose(out, 1.0)
+
+        # mass is conserved
+        model = np.random.randn(int(active.sum()))
+        total_mass = (model * global_mesh.cell_volumes[active]).sum()
+        local_mass = (
+            (tile_map * model) * local_mesh.cell_volumes[tile_map.local_active]
+        ).sum()
+        self.assertAlmostEqual((local_mass - total_mass) / total_mass, 0.0, places=8)
+
     def test_logit_errors(self):
+        """Test logit errors."""
         nP = 10
         scalar_lower = -2
         scalar_upper = 2
@@ -592,7 +735,8 @@ class MapTests(unittest.TestCase):
                 nP=10, lower_bound=scalar_lower, upper_bound=bad_vector_upper
             )
 
-        # test that two upper and lower arrays will not broadcast when not specifying the number of parameters
+        # test that two upper and lower arrays will not broadcast when not specifying
+        # the number of parameters
         with pytest.raises(
             ValueError, match="Upper bound does not broadcast to the lower bound.*"
         ):
@@ -603,15 +747,33 @@ class MapTests(unittest.TestCase):
         # test that passing a lower bound higher than an upper bound)
         with pytest.raises(
             ValueError,
-            match="A lower bound is greater than or equal to the upper bound.",
+            match="A lower bound cannot be equal to the upper bound.",
         ):
             maps.LogisticSigmoidMap(
-                lower_bound=good_vector_upper, upper_bound=good_vector_lower
+                lower_bound=good_vector_upper, upper_bound=good_vector_upper
             )
 
 
+def test_logit_limits():
+    """Test logit limits."""
+    logit_map = maps.LogisticSigmoidMap(lower_bound=-1, upper_bound=2)
+
+    assert logit_map * np.r_[0] == np.r_[0.5]
+    assert logit_map * np.r_[-50] == np.r_[-1]
+    assert logit_map * np.r_[50] == np.r_[2]
+
+    logit_map = maps.LogisticSigmoidMap(lower_bound=2, upper_bound=-1)
+
+    assert logit_map * np.r_[0] == np.r_[0.5]
+    assert logit_map * np.r_[-50] == np.r_[2]
+    assert logit_map * np.r_[50] == np.r_[-1]
+
+
 class TestWires(unittest.TestCase):
+    """Tests for Wires mapping."""
+
     def test_basic(self):
+        """Test basic wires mapping."""
         mesh = discretize.TensorMesh([10, 10, 10])
 
         wires = maps.Wires(
@@ -631,19 +793,21 @@ class TestWires(unittest.TestCase):
 
 
 class TestSCEMT(unittest.TestCase):
+    """Test spherical coordinates."""
+
     def test_sphericalInclusions(self):
+        """Test spherical inclusions."""
         mesh = discretize.TensorMesh([4, 5, 3])
         mapping = maps.SelfConsistentEffectiveMedium(mesh, sigma0=1e-1, sigma1=1.0)
-        m = np.random.default_rng(seed=0).random(mesh.n_cells)
-        mapping.test(m=m, dx=0.05 * np.ones(mesh.n_cells), num=3)
+        mapping.test(num=3, random_seed=42)
 
     def test_spheroidalInclusions(self):
+        """Test spheroidal inclusions."""
         mesh = discretize.TensorMesh([4, 3, 2])
         mapping = maps.SelfConsistentEffectiveMedium(
             mesh, sigma0=1e-1, sigma1=1.0, alpha0=0.8, alpha1=0.9, rel_tol=1e-8
         )
-        m = np.abs(np.random.rand(mesh.nC))
-        mapping.test(m=m, dx=0.05 * np.ones(mesh.n_cells), num=3)
+        mapping.test(num=3, random_seed=42)
 
 
 @pytest.mark.parametrize(
@@ -660,6 +824,7 @@ class TestSCEMT(unittest.TestCase):
     ],
 )
 def test_LinearMap(A, b):
+    """Test LinearMap."""
     map1 = maps.LinearMap(A, b)
     x = np.random.rand(map1.nP)
     y1 = A @ x
@@ -683,6 +848,7 @@ def test_LinearMap(A, b):
     ],
 )
 def test_LinearMapDerivs(A, b):
+    """Test LinearMapDerivs."""
     mapping = maps.LinearMap(A, b)
     # check passing v=None
     m = np.random.rand(mapping.nP)
@@ -694,6 +860,7 @@ def test_LinearMapDerivs(A, b):
 
 
 def test_LinearMap_errors():
+    """Test LinearMap errors."""
     # object with no matmul operator
     with pytest.raises(TypeError):
         maps.LinearMap("No Matmul")
@@ -715,6 +882,7 @@ def test_LinearMap_errors():
 
 
 def test_linearity():
+    """Test linearity."""
     mesh1 = discretize.TensorMesh([3])
     mesh2 = discretize.TensorMesh([3, 4])
     mesh3 = discretize.TensorMesh([3, 4, 5])
@@ -738,6 +906,14 @@ def test_linearity():
         maps.InjectActiveCells(
             mesh3,
             mesh3.cell_centers[:, -1] < 0.75,
+        ),
+        maps.InjectActiveFaces(
+            mesh3,
+            mesh3.faces[:, -1] < 0.75,
+        ),
+        maps.InjectActiveEdges(
+            mesh3,
+            mesh3.edges[:, -1] < 0.75,
         ),
         maps.TileMap(
             mesh_tree,
@@ -770,6 +946,321 @@ def test_linearity():
 
     assert all(m.is_linear for m in linear_maps)
     assert all(not m.is_linear for m in non_linear_maps)
+
+
+class RemovedIndActive:
+    """Base class to test removed ``actInd`` and ``indActive`` arguments in maps."""
+
+    @pytest.fixture
+    def mesh(self):
+        """Sample mesh."""
+        return discretize.TensorMesh([np.ones(10), np.ones(10)], "CN")
+
+    @pytest.fixture
+    def active_cells(self, mesh):
+        """Sample active cells for the mesh."""
+        active_cells = np.ones(mesh.n_cells, dtype=bool)
+        active_cells[0] = False
+        return active_cells
+
+    def get_message_removed_error(self, old_name, new_name, version="v0.24.0"):
+        """Get message removed error."""
+        msg = (
+            f"'{old_name}' was removed in "
+            f"SimPEG {version}, please use '{new_name}' instead."
+        )
+        return msg
+
+
+class TestParametricPolyMap(RemovedIndActive):
+    """Test removed ``actInd`` in ParametricPolyMap."""
+
+    def test_error_argument(self, mesh, active_cells):
+        """Test if error is raised after passing ``actInd`` to the constructor."""
+        msg = "Unsupported keyword argument actInd"
+        with pytest.raises(TypeError, match=msg):
+            maps.ParametricPolyMap(mesh, 2, actInd=active_cells)
+
+    def test_error_accessing_property(self, mesh, active_cells):
+        """Test error when trying to access the ``actInd`` property."""
+        mapping = maps.ParametricPolyMap(mesh, 2, active_cells=active_cells)
+        msg = "actInd has been removed, please use active_cells"
+        with pytest.raises(NotImplementedError, match=msg):
+            mapping.actInd
+
+    def test_error_setter(self, mesh, active_cells):
+        """Test error when trying to set the ``actInd`` property."""
+        mapping = maps.ParametricPolyMap(mesh, 2, active_cells=active_cells)
+        msg = "actInd has been removed, please use active_cells"
+        with pytest.raises(NotImplementedError, match=msg):
+            mapping.actInd = active_cells
+
+
+class TestMesh2Mesh(RemovedIndActive):
+    """Test removed ``indActive`` in ``Mesh2Mesh``."""
+
+    @pytest.fixture
+    def meshes(self, mesh):
+        """Test mesh."""
+        return [mesh, deepcopy(mesh)]
+
+    def test_error_argument(self, meshes, active_cells):
+        """Test if error is raised after passing ``indActive`` to the constructor."""
+        msg = self.get_message_removed_error("indActive", "active_cells")
+        with pytest.raises(TypeError, match=msg):
+            maps.Mesh2Mesh(meshes, indActive=active_cells)
+
+    def test_error_accessing_property(self, meshes, active_cells):
+        """Test error when trying to access the ``indActive`` property."""
+        mapping = maps.Mesh2Mesh(meshes, active_cells=active_cells)
+        msg = "indActive has been removed, please use active_cells"
+        with pytest.raises(NotImplementedError, match=msg):
+            mapping.indActive
+
+    def test_warning_setter(self, meshes, active_cells):
+        """Test warning when trying to set the ``indActive`` property."""
+        mapping = maps.Mesh2Mesh(meshes, active_cells=active_cells)
+        msg = "indActive has been removed, please use active_cells"
+        with pytest.raises(NotImplementedError, match=msg):
+            mapping.indActive = active_cells
+
+
+class TestInjectActiveCells(RemovedIndActive):
+    """Test removed ``indActive`` and ``valInactive`` in ``InjectActiveCells``."""
+
+    def test_indactive_error_argument(self, mesh, active_cells):
+        """Test if error is raised after passing ``indActive`` to the constructor."""
+        msg = self.get_message_removed_error("indActive", "active_cells")
+        with pytest.raises(TypeError, match=msg):
+            maps.InjectActiveCells(mesh, indActive=active_cells)
+
+    def test_indactive_error_accessing_property(self, mesh, active_cells):
+        """Test error when trying to access the ``indActive`` property."""
+        mapping = maps.InjectActiveCells(mesh, active_cells=active_cells)
+        msg = "indActive has been removed, please use active_cells"
+        with pytest.raises(NotImplementedError, match=msg):
+            mapping.indActive
+
+    def test_indactive_error_setter(self, mesh, active_cells):
+        """Test error when trying to set the ``indActive`` property."""
+        mapping = maps.InjectActiveCells(mesh, active_cells=active_cells)
+        msg = "indActive has been removed, please use active_cells"
+        with pytest.raises(NotImplementedError, match=msg):
+            mapping.indActive = active_cells
+
+    @pytest.mark.parametrize("value_inactive", (3.14, np.array([1])))
+    def test_valinactive_error_argument(self, mesh, active_cells, value_inactive):
+        """Test if error is raised after passing ``valInactive`` to the constructor."""
+        msg = self.get_message_removed_error("valInactive", "value_inactive")
+        with pytest.raises(TypeError, match=msg):
+            maps.InjectActiveCells(
+                mesh, active_cells=active_cells, valInactive=value_inactive
+            )
+
+    def test_valinactive_error_accessing_property(self, mesh, active_cells):
+        """Test error when trying to access the ``valInactive`` property."""
+        mapping = maps.InjectActiveCells(
+            mesh, active_cells=active_cells, value_inactive=3.14
+        )
+        msg = "valInactive has been removed, please use value_inactive"
+        with pytest.raises(NotImplementedError, match=msg):
+            mapping.valInactive
+
+    def test_valinactive_error_setter(self, mesh, active_cells):
+        """Test error when trying to set the ``valInactive`` property."""
+        mapping = maps.InjectActiveCells(
+            mesh, active_cells=active_cells, value_inactive=3.14
+        )
+        msg = "valInactive has been removed, please use value_inactive"
+        with pytest.raises(NotImplementedError, match=msg):
+            mapping.valInactive = 4.5
+
+
+class TestParametric(RemovedIndActive):
+    """Test removed ``indActive`` in parametric mappings."""
+
+    CLASSES = (BaseParametric, ParametricLayer, ParametricBlock, ParametricEllipsoid)
+
+    @pytest.mark.parametrize("map_class", CLASSES)
+    def test_indactive_error_argument(self, mesh, active_cells, map_class):
+        """Test if error is raised after passing ``indActive`` to the constructor."""
+        msg = self.get_message_removed_error("indActive", "active_cells")
+        with pytest.raises(TypeError, match=msg):
+            map_class(mesh, indActive=active_cells)
+
+    @pytest.mark.parametrize("map_class", CLASSES)
+    def test_indactive_error_accessing_property(self, mesh, active_cells, map_class):
+        """Test error when trying to access the ``indActive`` property."""
+        mapping = map_class(mesh, active_cells=active_cells)
+        msg = "indActive has been removed, please use active_cells"
+        with pytest.raises(NotImplementedError, match=msg):
+            mapping.indActive
+
+    @pytest.mark.parametrize("map_class", CLASSES)
+    def test_indactive_error_setter(self, mesh, active_cells, map_class):
+        """Test error when trying to set the ``indActive`` property."""
+        mapping = map_class(mesh, active_cells=active_cells)
+        msg = "indActive has been removed, please use active_cells"
+        with pytest.raises(NotImplementedError, match=msg):
+            mapping.indActive = active_cells
+
+
+class TestParametricDeriv:
+    """
+    Test the ``deriv`` method of parametric maps.
+
+    Test if ``map.deriv(m) @ v`` is equivalent to ``map.deriv(m, v=v)``.
+    """
+
+    @pytest.fixture
+    def mesh_2d(self):
+        """Sample mesh."""
+        h = 10
+        return discretize.TensorMesh([h, h], "CC")
+
+    @pytest.fixture
+    def mesh_3d(self):
+        """Sample mesh."""
+        h = 10
+        return discretize.TensorMesh([h, h, h], "CCN")
+
+    @pytest.fixture
+    def cyl_mesh(self):
+        """Sample cylindrical mesh."""
+        return discretize.CylindricalMesh([4, 6, 5])
+
+    @pytest.mark.parametrize(
+        "map_class",
+        [
+            maps.ParametricBlock,
+            maps.ParametricBlockInLayer,
+            maps.ParametricEllipsoid,
+            maps.ParametricLayer,
+            maps.ParametricPolyMap,
+        ],
+    )
+    def test_deriv_mesh_3d(self, mesh_3d, map_class):
+        """Test maps on a 3d mesh."""
+        kwargs = {}
+        if map_class is maps.ParametricPolyMap:
+            kwargs["order"] = [1, 1]
+        mapping = map_class(mesh_3d, **kwargs)
+        model_size = mapping.shape[1]
+        rng = np.random.default_rng(seed=48)
+        model = rng.uniform(size=model_size)
+        v = rng.uniform(size=model_size)
+        derivative = mapping.deriv(model)
+        np.testing.assert_allclose(derivative @ v, mapping.deriv(model, v=v))
+
+    def test_deriv_mesh_2d(self, mesh_2d):
+        """Test maps on a 2d mesh."""
+        mapping = maps.ParametricCircleMap(mesh_2d)
+        model_size = mapping.shape[1]
+        rng = np.random.default_rng(seed=48)
+        model = rng.uniform(size=model_size)
+        v = rng.uniform(size=model_size)
+        derivative = mapping.deriv(model)
+        np.testing.assert_allclose(derivative @ v, mapping.deriv(model, v=v))
+
+    def test_deriv_cyl_mesh(self, cyl_mesh):
+        """Test maps on a cylindrical mesh."""
+        mapping = maps.ParametricCasingAndLayer(cyl_mesh)
+        model_size = mapping.shape[1]
+        rng = np.random.default_rng(seed=48)
+        model = rng.uniform(size=model_size)
+        v = rng.uniform(size=model_size)
+        derivative = mapping.deriv(model)
+        np.testing.assert_allclose(derivative @ v, mapping.deriv(model, v=v))
+
+
+def test_deriv_SelfConsistentEffectiveMedium():
+    """Test deriv method of ``SelfConsistentEffectiveMedium``."""
+    h = 10
+    mesh = discretize.TensorMesh([h, h, h], "CCN")
+    mapping = maps.SelfConsistentEffectiveMedium(mesh, sigma0=1, sigma1=2)
+    model_size = mapping.shape[1]
+    rng = np.random.default_rng(seed=48)
+    model = rng.uniform(size=model_size)
+    v = rng.uniform(size=model_size)
+    derivative = mapping.deriv(model)
+    np.testing.assert_allclose(derivative @ v, mapping.deriv(model, v=v), rtol=1e-6)
+
+
+class TestComplexMapDerivative:
+    """Test deriv method of ComplexMap."""
+
+    @pytest.fixture
+    def mesh(self):
+        """Return mesh."""
+        return discretize.TensorMesh([4])
+
+    @pytest.fixture
+    def active_cells(self, mesh):
+        """Return active cells."""
+        return mesh.cell_centers < 0.5
+
+    def test_deriv(self, mesh, active_cells):
+        """
+        Test the deriv method.
+
+        Since the mapping is linear, the derivative matrix times a vector should return
+        the same as evaluating the mapping on the same vector.
+        """
+        n_cells = mesh.n_cells
+        n_active_cells = np.sum(active_cells)
+        mapping = maps.ComplexMap(nP=n_active_cells * 2)
+        m = np.random.default_rng(seed=12).uniform(size=n_cells)
+        derivative = mapping.deriv(m)
+        expected = mapping * m
+        np.testing.assert_allclose(expected, derivative @ m)
+
+    def test_deriv_with_vector(self, mesh, active_cells):
+        """
+        Test the deriv method with a ``v`` argument.
+
+        Since the mapping is linear, the derivative matrix times a vector should return
+        the same as evaluating the mapping on the same vector.
+        """
+        n_cells = mesh.n_cells
+        n_active_cells = np.sum(active_cells)
+        mapping = maps.ComplexMap(nP=n_active_cells * 2)
+        rng = np.random.default_rng(seed=12)
+        m = rng.uniform(size=n_cells)
+        v = rng.uniform(size=n_cells)
+        derivative = mapping.deriv(m, v=v)
+        expected = mapping * v
+        np.testing.assert_allclose(expected, derivative)
+
+    def test_deriv_within_combo(self, mesh, active_cells):
+        """Test the deriv method when being called within a ``ComboMap``."""
+        n_cells = mesh.n_cells
+        n_active_cells = np.sum(active_cells)
+        inject_map = maps.InjectActiveCells(
+            mesh, active_cells=active_cells, value_inactive=0
+        )
+        complex_map = maps.ComplexMap(nP=n_active_cells * 2)
+        mapping = inject_map * complex_map
+        rng = np.random.default_rng(seed=12)
+        m = rng.uniform(size=n_cells)
+        expected = mapping * m
+        derivative = mapping.deriv(m)
+        np.testing.assert_allclose(expected, derivative @ m)
+
+    def test_deriv_within_combo_with_vector(self, mesh, active_cells):
+        """Test the deriv method when called with ``ComboMap`` and array ``v``."""
+        n_cells = mesh.n_cells
+        n_active_cells = np.sum(active_cells)
+        inject_map = maps.InjectActiveCells(
+            mesh, active_cells=active_cells, value_inactive=0
+        )
+        complex_map = maps.ComplexMap(nP=n_active_cells * 2)
+        mapping = inject_map * complex_map
+        rng = np.random.default_rng(seed=12)
+        m = rng.uniform(size=n_cells)
+        v = rng.uniform(size=n_cells)
+        derivative = mapping.deriv(m, v=v)
+        expected = mapping * v
+        np.testing.assert_allclose(expected, derivative)
 
 
 if __name__ == "__main__":

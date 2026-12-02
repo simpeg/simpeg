@@ -1,6 +1,6 @@
 repos:
-  - repo: https://github.com/psf/black
-    rev: 24.3.0
+  - repo: https://github.com/psf/black-pre-commit-mirror
+    rev: 26.3.1
     hooks:
       - id: black
         language_version: python3
@@ -15,3 +15,8 @@ repos:
           - flake8-mutable==1.2.0
           - flake8-rst-docstrings==0.3.0
           - flake8-docstrings==1.7.0
+          - flake8-pyproject==1.2.3
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.16.6
+    hooks:
+      - id: ruff-check

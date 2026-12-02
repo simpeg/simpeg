@@ -1,12 +1,21 @@
+"""Base classes for PDE simulations."""
+
+import inspect
+import warnings
 import numpy as np
+import pymatsolver
 import scipy.sparse as sp
-from discretize.utils import Zero, TensorType
+from discretize.utils import Zero, TensorType, sdinv
+import discretize.base
 from ..simulation import BaseSimulation
 from .. import props
 from scipy.constants import mu_0
 
+from ..utils import validate_type, get_default_solver, get_logger, PerformanceWarning
 
-def __inner_mat_mul_op(M, u, v=None, adjoint=False):
+
+def _inner_mat_mul_op(M, u, v=None, adjoint=False):
+    """Get inner product matrix multiplication."""
     u = np.squeeze(u)
     if sp.issparse(M):
         if v is not None:
@@ -72,14 +81,13 @@ def __inner_mat_mul_op(M, u, v=None, adjoint=False):
             return Mu @ (prop_deriv @ v)
     else:
         raise TypeError(
-            "The stashed property derivative is an unexpected type. Expected either a `tuple` or a "
-            f"sparse matrix. Received a {type(M)}."
+            "The stashed property derivative is an unexpected type. Expected either"
+            f" a `tuple` or a sparse matrix. Received a {type(M)}."
         )
 
 
 def with_property_mass_matrices(property_name):
-    """
-    This decorator will automatically populate all of the property mass matrices.
+    """Generate decorator that automatically populates the mass matrices.
 
     Given the property "prop", this will add properties and functions to the class
     representing all of the possible mass matrix operations on the mesh.
@@ -100,9 +108,7 @@ def with_property_mass_matrices(property_name):
 
         @property
         def Mcc_prop(self):
-            """
-            Cell center property inner product matrix.
-            """
+            """Get cell center property inner product matrix."""
             stash_name = f"_Mcc_{arg}"
             if getattr(self, stash_name, None) is None:
                 prop = getattr(self, arg.lower())
@@ -114,9 +120,7 @@ def with_property_mass_matrices(property_name):
 
         @property
         def Mn_prop(self):
-            """
-            Node property inner product matrix.
-            """
+            """Get node property inner product matrix."""
             stash_name = f"_Mn_{arg}"
             if getattr(self, stash_name, None) is None:
                 prop = getattr(self, arg.lower())
@@ -129,9 +133,7 @@ def with_property_mass_matrices(property_name):
 
         @property
         def Mf_prop(self):
-            """
-            Face property inner product matrix.
-            """
+            """Get face property inner product matrix."""
             stash_name = f"_Mf_{arg}"
             if getattr(self, stash_name, None) is None:
                 prop = getattr(self, arg.lower())
@@ -143,9 +145,7 @@ def with_property_mass_matrices(property_name):
 
         @property
         def Me_prop(self):
-            """
-            Edge property inner product matrix.
-            """
+            """Get edge property inner product matrix."""
             stash_name = f"_Me_{arg}"
             if getattr(self, stash_name, None) is None:
                 prop = getattr(self, arg.lower())
@@ -157,9 +157,7 @@ def with_property_mass_matrices(property_name):
 
         @property
         def MccI_prop(self):
-            """
-            Cell center property inner product inverse matrix.
-            """
+            """Get cell center property inner product inverse matrix."""
             stash_name = f"_MccI_{arg}"
             if getattr(self, stash_name, None) is None:
                 prop = getattr(self, arg.lower())
@@ -171,9 +169,7 @@ def with_property_mass_matrices(property_name):
 
         @property
         def MnI_prop(self):
-            """
-            Node property inner product inverse matrix.
-            """
+            """Get node property inner product inverse matrix."""
             stash_name = f"_MnI_{arg}"
             if getattr(self, stash_name, None) is None:
                 prop = getattr(self, arg.lower())
@@ -188,9 +184,7 @@ def with_property_mass_matrices(property_name):
 
         @property
         def MfI_prop(self):
-            """
-            Face property inner product inverse matrix.
-            """
+            """Get face property inner product inverse matrix."""
             stash_name = f"_MfI_{arg}"
             if getattr(self, stash_name, None) is None:
                 prop = getattr(self, arg.lower())
@@ -204,9 +198,7 @@ def with_property_mass_matrices(property_name):
 
         @property
         def MeI_prop(self):
-            """
-            Edge property inner product inverse matrix.
-            """
+            """Get edge property inner product inverse matrix."""
             stash_name = f"_MeI_{arg}"
             if getattr(self, stash_name, None) is None:
                 prop = getattr(self, arg.lower())
@@ -219,9 +211,7 @@ def with_property_mass_matrices(property_name):
         setattr(cls, f"Me{arg}I", MeI_prop)
 
         def MccDeriv_prop(self, u, v=None, adjoint=False):
-            """
-            Derivative of `MccProperty` with respect to the model.
-            """
+            """Get derivative of `MccProperty` with respect to the model."""
             if getattr(self, f"{arg.lower()}Map") is None:
                 return Zero()
             if isinstance(u, Zero) or isinstance(v, Zero):
@@ -233,16 +223,12 @@ def with_property_mass_matrices(property_name):
                     self, f"{arg.lower()}Deriv"
                 )
                 setattr(self, stash_name, M_prop_deriv)
-            return __inner_mat_mul_op(
-                getattr(self, stash_name), u, v=v, adjoint=adjoint
-            )
+            return _inner_mat_mul_op(getattr(self, stash_name), u, v=v, adjoint=adjoint)
 
         setattr(cls, f"Mcc{arg}Deriv", MccDeriv_prop)
 
         def MnDeriv_prop(self, u, v=None, adjoint=False):
-            """
-            Derivative of `MnProperty` with respect to the model.
-            """
+            """Get derivative of `MnProperty` with respect to the model."""
             if getattr(self, f"{arg.lower()}Map") is None:
                 return Zero()
             if isinstance(u, Zero) or isinstance(v, Zero):
@@ -255,16 +241,12 @@ def with_property_mass_matrices(property_name):
                     * getattr(self, f"{arg.lower()}Deriv")
                 )
                 setattr(self, stash_name, M_prop_deriv)
-            return __inner_mat_mul_op(
-                getattr(self, stash_name), u, v=v, adjoint=adjoint
-            )
+            return _inner_mat_mul_op(getattr(self, stash_name), u, v=v, adjoint=adjoint)
 
         setattr(cls, f"Mn{arg}Deriv", MnDeriv_prop)
 
         def MfDeriv_prop(self, u, v=None, adjoint=False):
-            """
-            Derivative of `MfProperty` with respect to the model.
-            """
+            """Get derivative of `MfProperty` with respect to the model."""
             if getattr(self, f"{arg.lower()}Map") is None:
                 return Zero()
             if isinstance(u, Zero) or isinstance(v, Zero):
@@ -287,16 +269,12 @@ def with_property_mass_matrices(property_name):
                 else:
                     setattr(self, stash_name, (M_deriv_func, prop_deriv))
 
-            return __inner_mat_mul_op(
-                getattr(self, stash_name), u, v=v, adjoint=adjoint
-            )
+            return _inner_mat_mul_op(getattr(self, stash_name), u, v=v, adjoint=adjoint)
 
         setattr(cls, f"Mf{arg}Deriv", MfDeriv_prop)
 
         def MeDeriv_prop(self, u, v=None, adjoint=False):
-            """
-            Derivative of `MeProperty` with respect to the model.
-            """
+            """Get derivative of `MeProperty` with respect to the model."""
             if getattr(self, f"{arg.lower()}Map") is None:
                 return Zero()
             if isinstance(u, Zero) or isinstance(v, Zero):
@@ -318,16 +296,12 @@ def with_property_mass_matrices(property_name):
                     setattr(self, stash_name, M_prop_deriv)
                 else:
                     setattr(self, stash_name, (M_deriv_func, prop_deriv))
-            return __inner_mat_mul_op(
-                getattr(self, stash_name), u, v=v, adjoint=adjoint
-            )
+            return _inner_mat_mul_op(getattr(self, stash_name), u, v=v, adjoint=adjoint)
 
         setattr(cls, f"Me{arg}Deriv", MeDeriv_prop)
 
         def MccIDeriv_prop(self, u, v=None, adjoint=False):
-            """
-            Derivative of `MccPropertyI` with respect to the model.
-            """
+            """Get derivative of `MccPropertyI` with respect to the model."""
             if getattr(self, f"{arg.lower()}Map") is None:
                 return Zero()
             if isinstance(u, Zero) or isinstance(v, Zero):
@@ -341,9 +315,7 @@ def with_property_mass_matrices(property_name):
         setattr(cls, f"Mcc{arg}IDeriv", MccIDeriv_prop)
 
         def MnIDeriv_prop(self, u, v=None, adjoint=False):
-            """
-            Derivative of `MnPropertyI` with respect to the model.
-            """
+            """Get derivative of `MnPropertyI` with respect to the model."""
             if getattr(self, f"{arg.lower()}Map") is None:
                 return Zero()
             if isinstance(u, Zero) or isinstance(v, Zero):
@@ -357,9 +329,7 @@ def with_property_mass_matrices(property_name):
         setattr(cls, f"Mn{arg}IDeriv", MnIDeriv_prop)
 
         def MfIDeriv_prop(self, u, v=None, adjoint=False):
-            """I
-            Derivative of `MfPropertyI` with respect to the model.
-            """
+            """Get derivative of `MfPropertyI` with respect to the model."""
             if getattr(self, f"{arg.lower()}Map") is None:
                 return Zero()
             if isinstance(u, Zero) or isinstance(v, Zero):
@@ -373,9 +343,7 @@ def with_property_mass_matrices(property_name):
         setattr(cls, f"Mf{arg}IDeriv", MfIDeriv_prop)
 
         def MeIDeriv_prop(self, u, v=None, adjoint=False):
-            """
-            Derivative of `MePropertyI` with respect to the model.
-            """
+            """Get derivative of `MePropertyI` with respect to the model."""
             if getattr(self, f"{arg.lower()}Map") is None:
                 return Zero()
             if isinstance(u, Zero) or isinstance(v, Zero):
@@ -412,25 +380,400 @@ def with_property_mass_matrices(property_name):
     return decorator
 
 
+def with_surface_property_mass_matrices(property_name):
+    """Generate decorator that automatically populates the face property mass matrices.
+
+    Given the property "prop", this will add properties and functions to the class
+    representing all of the possible mass matrix operations on the mesh.
+
+    For a given property, "prop", they will be named:
+
+    * _Me_prop
+    * _Me_prop_deriv
+    * _MeI_prop
+    * _MeI_prop_deriv
+    * _Mf_prop
+    * _Mf_prop_deriv
+    * _MfI_prop
+    * _MfI_prop_deriv
+
+    Parameters
+    ----------
+    property_name : str
+        The name of property that users will use when interacting with the class.
+        E.g. 'face_conductance'.
+    """
+
+    def decorator(cls):
+        arg = property_name.lower()
+
+        @property
+        def Mf_prop(self):
+            """Get face property inner product surface matrix."""
+            stash_name = f"__Mf_{arg}"
+            if getattr(self, stash_name, None) is None:
+                prop = getattr(self, property_name.lower())
+                M_prop = self.mesh.get_face_inner_product_surface(model=prop)
+                setattr(self, stash_name, M_prop)
+            return getattr(self, stash_name)
+
+        setattr(cls, f"_Mf_{arg}", Mf_prop)
+
+        @property
+        def Me_prop(self):
+            """Get edge property inner product surface matrix."""
+            stash_name = f"__Me_{arg}"
+            if getattr(self, stash_name, None) is None:
+                prop = getattr(self, property_name.lower())
+                M_prop = self.mesh.get_edge_inner_product_surface(model=prop)
+                setattr(self, stash_name, M_prop)
+            return getattr(self, stash_name)
+
+        setattr(cls, f"_Me_{arg}", Me_prop)
+
+        @property
+        def MfI_prop(self):
+            """Get face property inner product inverse matrix."""
+            stash_name = f"__MfI_{arg}"
+            if getattr(self, stash_name, None) is None:
+                prop = getattr(self, property_name.lower())
+                M_prop = self.mesh.get_face_inner_product_surface(
+                    model=prop, invert_matrix=True
+                )
+                setattr(self, stash_name, M_prop)
+            return getattr(self, stash_name)
+
+        setattr(cls, f"_MfI_{arg}", MfI_prop)
+
+        @property
+        def MeI_prop(self):
+            """Get edge property inner product inverse matrix."""
+            stash_name = f"__MeI_{arg}"
+            if getattr(self, stash_name, None) is None:
+                prop = getattr(self, property_name.lower())
+                M_prop = self.mesh.get_edge_inner_product_surface(
+                    model=prop, invert_matrix=True
+                )
+                setattr(self, stash_name, M_prop)
+            return getattr(self, stash_name)
+
+        setattr(cls, f"_MeI_{arg}", MeI_prop)
+
+        def Mf_prop_deriv(self, u, v=None, adjoint=False):
+            """Get derivative of `MfProperty` with respect to the model."""
+            if getattr(self, f"{property_name.lower()}_map") is None:
+                return Zero()
+            if isinstance(u, Zero) or isinstance(v, Zero):
+                return Zero()
+            stash_name = f"__Mf_{arg}_deriv"
+            if getattr(self, stash_name, None) is None:
+                M_prop_deriv = self.mesh.get_face_inner_product_surface_deriv(
+                    np.ones(self.mesh.n_faces)
+                )(np.ones(self.mesh.n_faces)) * getattr(
+                    self, f"{property_name.lower()}_deriv"
+                )
+                setattr(self, stash_name, M_prop_deriv)
+            return _inner_mat_mul_op(getattr(self, stash_name), u, v=v, adjoint=adjoint)
+
+        setattr(cls, f"_Mf_{arg}_deriv", Mf_prop_deriv)
+
+        def Me_prop_deriv(self, u, v=None, adjoint=False):
+            """Get derivative of `MeProperty` with respect to the model."""
+            if getattr(self, f"{property_name.lower()}_map") is None:
+                return Zero()
+            if isinstance(u, Zero) or isinstance(v, Zero):
+                return Zero()
+            stash_name = f"__Me_{arg}_deriv"
+            if getattr(self, stash_name, None) is None:
+                M_prop_deriv = self.mesh.get_edge_inner_product_surface_deriv(
+                    np.ones(self.mesh.n_faces)
+                )(np.ones(self.mesh.n_edges)) * getattr(
+                    self, f"{property_name.lower()}_deriv"
+                )
+                setattr(self, stash_name, M_prop_deriv)
+            return _inner_mat_mul_op(getattr(self, stash_name), u, v=v, adjoint=adjoint)
+
+        setattr(cls, f"_Me_{arg}_deriv", Me_prop_deriv)
+
+        def MfI_prop_deriv(self, u, v=None, adjoint=False):
+            """Get derivative of `MfPropertyI` with respect to the model."""
+            if getattr(self, f"{property_name.lower()}_map") is None:
+                return Zero()
+            if isinstance(u, Zero) or isinstance(v, Zero):
+                return Zero()
+
+            MI_prop = getattr(self, f"_MfI_{arg}")
+            u = MI_prop @ (MI_prop @ -u)
+            M_prop_deriv = getattr(self, f"_Mf_{arg}_deriv")
+            return M_prop_deriv(u, v, adjoint=adjoint)
+
+        setattr(cls, f"_MfI_{arg}_deriv", MfI_prop_deriv)
+
+        def MeI_prop_deriv(self, u, v=None, adjoint=False):
+            """Get derivative of `MePropertyI` with respect to the model."""
+            if getattr(self, f"{property_name.lower()}_map") is None:
+                return Zero()
+            if isinstance(u, Zero) or isinstance(v, Zero):
+                return Zero()
+
+            MI_prop = getattr(self, f"_MeI_{arg}")
+            u = MI_prop @ (MI_prop @ -u)
+            M_prop_deriv = getattr(self, f"_Me_{arg}_deriv")
+            return M_prop_deriv(u, v, adjoint=adjoint)
+
+        setattr(cls, f"_MeI_{arg}_deriv", MeI_prop_deriv)
+
+        @property
+        def _clear_on_prop_update(self):
+            items = [
+                f"__Mf_{arg}",
+                f"__Me_{arg}",
+                f"__MfI_{arg}",
+                f"__MeI_{arg}",
+                f"__Mf_{arg}_deriv",
+                f"__Me_{arg}_deriv",
+            ]
+            return items
+
+        setattr(cls, f"_clear_on_{arg.lower()}_update", _clear_on_prop_update)
+        return cls
+
+    return decorator
+
+
+def with_line_property_mass_matrices(property_name):
+    """Generate decorator that automatically populates the line property mass matrices.
+
+    Given the property "prop", this will add properties and functions to the class
+    representing all of the possible mass matrix operations on the mesh.
+
+    For a given property, "prop", they will be named:
+
+    * _Me_prop
+    * _Me_prop_deriv
+    * _MeI_prop
+    * _MeI_prop_deriv
+
+    Parameters
+    ----------
+    property_name : str
+        The name of property that users will use when interacting with the class.
+        E.g. 'edge_area_conductivity'.
+    """
+
+    def decorator(cls):
+        arg = property_name.lower()
+
+        @property
+        def Me_prop(self):
+            """Get edge property inner product line matrix."""
+            stash_name = f"__Me_{arg}"
+            if getattr(self, stash_name, None) is None:
+                prop = getattr(self, property_name.lower())
+                M_prop = self.mesh.get_edge_inner_product_line(model=prop)
+                setattr(self, stash_name, M_prop)
+            return getattr(self, stash_name)
+
+        setattr(cls, f"_Me_{arg}", Me_prop)
+
+        @property
+        def MeI_prop(self):
+            """Get edge property inner product inverse matrix."""
+            stash_name = f"__MeI_{arg}"
+            if getattr(self, stash_name, None) is None:
+                prop = getattr(self, property_name.lower())
+                M_prop = self.mesh.get_edge_inner_product_line(
+                    model=prop, invert_matrix=True
+                )
+                setattr(self, stash_name, M_prop)
+            return getattr(self, stash_name)
+
+        setattr(cls, f"_MeI_{arg}", MeI_prop)
+
+        def Me_prop_deriv(self, u, v=None, adjoint=False):
+            """Get derivative of `MeProperty` with respect to the model."""
+            if getattr(self, f"{property_name.lower()}_map") is None:
+                return Zero()
+            if isinstance(u, Zero) or isinstance(v, Zero):
+                return Zero()
+            stash_name = f"__Me_{arg}_deriv"
+            if getattr(self, stash_name, None) is None:
+                M_prop_deriv = self.mesh.get_edge_inner_product_line_deriv(
+                    np.ones(self.mesh.n_edges)
+                )(np.ones(self.mesh.n_edges)) * getattr(
+                    self, f"{property_name.lower()}_deriv"
+                )
+                setattr(self, stash_name, M_prop_deriv)
+            return _inner_mat_mul_op(getattr(self, stash_name), u, v=v, adjoint=adjoint)
+
+        setattr(cls, f"_Me_{arg}_deriv", Me_prop_deriv)
+
+        def MeI_prop_deriv(self, u, v=None, adjoint=False):
+            """Get derivative of `MePropertyI` with respect to the model."""
+            if getattr(self, f"{property_name.lower()}_map") is None:
+                return Zero()
+            if isinstance(u, Zero) or isinstance(v, Zero):
+                return Zero()
+
+            MI_prop = getattr(self, f"_MeI_{arg}")
+            u = MI_prop @ (MI_prop @ -u)
+            M_prop_deriv = getattr(self, f"_Me_{arg}_deriv")
+            return M_prop_deriv(u, v, adjoint=adjoint)
+
+        setattr(cls, f"_MeI_{arg}_deriv", MeI_prop_deriv)
+
+        @property
+        def _clear_on_prop_update(self):
+            items = [
+                f"__Me_{arg}",
+                f"__MeI_{arg}",
+                f"__Me_{arg}_deriv",
+            ]
+            return items
+
+        setattr(cls, f"_clear_on_{arg}_update", _clear_on_prop_update)
+        return cls
+
+    return decorator
+
+
 class BasePDESimulation(BaseSimulation):
+    """Base simulation for PDE solutions.
+
+    Parameters
+    ----------
+    mesh : discretize.base.BaseMesh
+        Mesh on which the forward problem is discretized.
+    solver : type[pymatsolver.base.Base], optional
+        Numerical solver used to solve the forward problem. If ``None``,
+        an appropriate solver specific to the simulation class is set by default.
+    solver_opts : dict, optional
+        Solver-specific parameters. If ``None``, default parameters are used for
+        the solver set by ``solver``. Otherwise, the ``dict`` must contain appropriate
+        pairs of keyword arguments and parameter values for the solver. Please visit
+        `pymatsolver <https://pymatsolver.readthedocs.io/en/latest/>`__ to learn more
+        about solvers and their parameters.
+    """
+
+    def __init__(self, mesh, solver=None, solver_opts=None, **kwargs):
+        self.mesh = mesh
+        super().__init__(**kwargs)
+        if solver is None:
+            solver = get_default_solver()
+            get_logger().info(
+                f"Setting the default solver '{solver.__name__}' for the "
+                f"'{type(self).__name__}'.\n"
+                "To avoid receiving this message, pass a solver to the simulation. "
+                "For example:"
+                "\n\n"
+                "  from simpeg.utils import get_default_solver\n"
+                "\n"
+                "  solver = get_default_solver()\n"
+                f"  simulation = {type(self).__name__}(solver=solver, ...)"
+            )
+        self.solver = solver
+        if solver_opts is None:
+            solver_opts = {}
+        self.solver_opts = solver_opts
+
+    @property
+    def mesh(self):
+        """Mesh for the simulation.
+
+        For more on meshes, visit :py:class:`discretize.base.BaseMesh`.
+
+        Returns
+        -------
+        discretize.base.BaseMesh
+            Mesh on which the forward problem is discretized.
+        """
+        return self._mesh
+
+    @mesh.setter
+    def mesh(self, value):
+        self._mesh = validate_type("mesh", value, discretize.base.BaseMesh, cast=False)
+
+    @property
+    def solver(self):
+        r"""Numerical solver used in the forward simulation.
+
+        Many forward simulations in SimPEG require solutions to discrete linear
+        systems of the form:
+
+        .. math::
+            \mathbf{A}(\mathbf{m}) \, \mathbf{u} = \mathbf{q}
+
+        where :math:`\mathbf{A}` is an invertible matrix that depends on the
+        model :math:`\mathbf{m}`. The numerical solver can be set using the
+        ``solver`` property. In SimPEG, the
+        `pymatsolver <https://pymatsolver.readthedocs.io/en/latest/>`__ package
+        is used to create solver objects. Parameters specific to each solver
+        can be set manually using the ``solver_opts`` property.
+
+        Returns
+        -------
+        type[pymatsolver.solvers.Base]
+            Numerical solver used to solve the forward problem.
+        """
+        return self._solver
+
+    @solver.setter
+    def solver(self, cls):
+        if cls is not None:
+            if not inspect.isclass(cls):
+                raise TypeError(f"{type(self).__qualname__}.solver must be a class")
+            if not issubclass(cls, pymatsolver.solvers.Base):
+                raise TypeError(
+                    f"{cls.__qualname__} is not a subclass of pymatsolver.base.BaseSolver"
+                )
+        if cls in (pymatsolver.SolverLU, pymatsolver.Solver):
+            warnings.warn(
+                f"The 'pymatsolver.{cls.__name__}' solver might lead to high "
+                "computation times. "
+                "We recommend using a faster alternative such as 'pymatsolver.Pardiso' "
+                "or 'pymatsolver.Mumps'.",
+                PerformanceWarning,
+                stacklevel=2,
+            )
+        self._solver = cls
+
+    @property
+    def solver_opts(self):
+        """Set solver-specific parameters.
+
+        The parameters specific to the solver set with the ``solver`` property are set
+        upon instantiation. The ``solver_opts`` property is used to set solver-specific
+        properties. This is done by providing a ``dict`` that contains appropriate pairs
+        of keyword arguments and parameter values. Please visit
+        `pymatsolver <https://pymatsolver.readthedocs.io/en/latest/>`__
+        to learn more about solvers and their parameters.
+
+        Returns
+        -------
+        dict
+            keyword arguments and parameters passed to the solver.
+        """
+        return self._solver_opts
+
+    @solver_opts.setter
+    def solver_opts(self, value):
+        self._solver_opts = validate_type("solver_opts", value, dict, cast=False)
+
     @property
     def Vol(self):
+        """Get volumes."""
         return self.Mcc
 
     @property
     def Mcc(self):
-        """
-        Cell center inner product matrix.
-        """
+        """Get cell inner product matrix."""
         if getattr(self, "_Mcc", None) is None:
             self._Mcc = sp.diags(self.mesh.cell_volumes, format="csr")
         return self._Mcc
 
     @property
     def Mn(self):
-        """
-        Node inner product matrix.
-        """
+        """Get node inner product matrix."""
         if getattr(self, "_Mn", None) is None:
             vol = self.mesh.cell_volumes
             self._Mn = sp.diags(self.mesh.aveN2CC.T * vol, format="csr")
@@ -438,33 +781,28 @@ class BasePDESimulation(BaseSimulation):
 
     @property
     def Mf(self):
-        """
-        Face inner product matrix.
-        """
+        """Get face inner product matrix."""
         if getattr(self, "_Mf", None) is None:
             self._Mf = self.mesh.get_face_inner_product()
         return self._Mf
 
     @property
     def Me(self):
-        """
-        Edge inner product matrix.
-        """
+        """Get edge inner product matrix."""
         if getattr(self, "_Me", None) is None:
             self._Me = self.mesh.get_edge_inner_product()
         return self._Me
 
     @property
     def MccI(self):
+        """Get inverse of cell inner product matrix."""
         if getattr(self, "_MccI", None) is None:
             self._MccI = sp.diags(1.0 / self.mesh.cell_volumes, format="csr")
         return self._MccI
 
     @property
     def MnI(self):
-        """
-        Node inner product inverse matrix.
-        """
+        """Get inverse of node inner product matrix."""
         if getattr(self, "_MnI", None) is None:
             vol = self.mesh.cell_volumes
             self._MnI = sp.diags(1.0 / (self.mesh.aveN2CC.T * vol), format="csr")
@@ -472,18 +810,14 @@ class BasePDESimulation(BaseSimulation):
 
     @property
     def MfI(self):
-        """
-        Face inner product inverse matrix.
-        """
+        """Get inverse of face inner product matrix."""
         if getattr(self, "_MfI", None) is None:
             self._MfI = self.mesh.get_face_inner_product(invert_matrix=True)
         return self._MfI
 
     @property
     def MeI(self):
-        """
-        Edge inner product inverse matrix.
-        """
+        """Get inverse of edge inner product matrix."""
         if getattr(self, "_MeI", None) is None:
             self._MeI = self.mesh.get_edge_inner_product(invert_matrix=True)
         return self._MeI
@@ -492,6 +826,8 @@ class BasePDESimulation(BaseSimulation):
 @with_property_mass_matrices("sigma")
 @with_property_mass_matrices("rho")
 class BaseElectricalPDESimulation(BasePDESimulation):
+    """Base class for PDE simulations with electrical properties."""
+
     sigma, sigmaMap, sigmaDeriv = props.Invertible("Electrical conductivity (S/m)")
     rho, rhoMap, rhoDeriv = props.Invertible("Electrical resistivity (Ohm m)")
     props.Reciprocal(sigma, rho)
@@ -506,11 +842,8 @@ class BaseElectricalPDESimulation(BasePDESimulation):
         self.rhoMap = rhoMap
 
     @property
-    def deleteTheseOnModelUpdate(self):
-        """
-        matrices to be deleted if the model for conductivity/resistivity is updated
-        """
-        toDelete = super().deleteTheseOnModelUpdate
+    def _delete_on_model_update(self):
+        toDelete = super()._delete_on_model_update
         if self.sigmaMap is not None or self.rhoMap is not None:
             toDelete = (
                 toDelete + self._clear_on_sigma_update + self._clear_on_rho_update
@@ -518,6 +851,7 @@ class BaseElectricalPDESimulation(BasePDESimulation):
         return toDelete
 
     def __setattr__(self, name, value):
+        """Set items to delete on updating cell centered electric properties."""
         super().__setattr__(name, value)
         if name in ["sigma", "rho"]:
             for mat in self._clear_on_sigma_update + self._clear_on_rho_update:
@@ -528,6 +862,8 @@ class BaseElectricalPDESimulation(BasePDESimulation):
 @with_property_mass_matrices("mu")
 @with_property_mass_matrices("mui")
 class BaseMagneticPDESimulation(BasePDESimulation):
+    """Base class for PDE simulations with magnetic properties."""
+
     mu, muMap, muDeriv = props.Invertible(
         "Magnetic Permeability (H/m)",
     )
@@ -542,6 +878,7 @@ class BaseMagneticPDESimulation(BasePDESimulation):
         self.muiMap = muiMap
 
     def __setattr__(self, name, value):
+        """Set items to delete on updating magnetic permeabilities."""
         super().__setattr__(name, value)
         if name in ["mu", "mui"]:
             for mat in self._clear_on_mu_update + self._clear_on_mui_update:
@@ -549,11 +886,172 @@ class BaseMagneticPDESimulation(BasePDESimulation):
                     delattr(self, mat)
 
     @property
-    def deleteTheseOnModelUpdate(self):
-        """
-        items to be deleted if the model for Magnetic Permeability is updated
-        """
-        toDelete = super().deleteTheseOnModelUpdate
+    def _delete_on_model_update(self):
+        """Set items to delete on updating magnetic permeabilities."""
+        toDelete = super()._delete_on_model_update
         if self.muMap is not None or self.muiMap is not None:
             toDelete = toDelete + self._clear_on_mu_update + self._clear_on_mui_update
         return toDelete
+
+
+@with_line_property_mass_matrices("edge_area_conductance")
+class BaseElectricalEdgePropertyPDESimulation(BaseElectricalPDESimulation):
+    """Base class for simulations with edge electrical properties.
+
+    An electrical simulation can inherit this class and it will replace MeSigma
+    operations with the heirarchical operators.
+    """
+
+    edge_area_conductance, edge_area_conductance_map, edge_area_conductance_deriv = (
+        props.Invertible(
+            "Electrical conductivity times cross-sectional area on edge elements (Sm).",
+            optional=True,
+        )
+    )
+
+    def __init__(
+        self,
+        mesh,
+        survey=None,
+        *,
+        edge_area_conductance=None,
+        edge_area_conductance_map=None,
+        **kwargs,
+    ):
+        super().__init__(mesh=mesh, survey=survey, **kwargs)
+        self.edge_area_conductance = edge_area_conductance
+        self.edge_area_conductance_map = edge_area_conductance_map
+
+    def __setattr__(self, name, value):
+        super().__setattr__(name, value)
+        if name == "edge_area_conductance":
+            for mat in self._clear_on_edge_area_conductance_update:
+                if hasattr(self, mat):
+                    delattr(self, mat)
+
+    @property
+    def _delete_on_model_update(self):
+        """Set items to delete on updating edge electric properties."""
+        toDelete = super()._delete_on_model_update
+        if self.edge_area_conductance_map is not None:
+            toDelete = toDelete + self._clear_on_edge_area_conductance_update
+        return toDelete
+
+
+@with_surface_property_mass_matrices("face_conductance")
+class BaseElectricalFacePropertyPDESimulation(BaseElectricalPDESimulation):
+    """Base class for simulations with face electrical properties.
+
+    An electrical simulation can inherit this class and it will replace MeSigma
+    operations with the heirarchical operators.
+    """
+
+    face_conductance, face_conductance_map, face_conductance_deriv = props.Invertible(
+        "Electrical conductivity times thickness on face elements (S).",
+        optional=True,
+    )
+
+    def __init__(  # noqa D107
+        self,
+        mesh,
+        survey=None,
+        *,
+        face_conductance=None,
+        face_conductance_map=None,
+        **kwargs,
+    ):
+        super().__init__(mesh=mesh, survey=survey, **kwargs)
+        self.face_conductance = face_conductance
+        self.face_conductance_map = face_conductance_map
+
+    def __setattr__(self, name, value):
+        """Set items to delete on updating face electric properties."""
+        super().__setattr__(name, value)
+        if name == "face_conductance":
+            for mat in self._clear_on_face_conductance_update:
+                if hasattr(self, mat):
+                    delattr(self, mat)
+
+    @property
+    def _delete_on_model_update(self):
+        """Set items to delete on updating face electric properties."""
+        toDelete = super()._delete_on_model_update
+        if self.face_conductance_map is not None:
+            toDelete = toDelete + self._clear_on_face_conductance_update
+        return toDelete
+
+
+class BaseHierarchicalElectricalSimulation(
+    BaseElectricalEdgePropertyPDESimulation, BaseElectricalFacePropertyPDESimulation
+):
+    """Base class for all hierarchical EM simulations.
+
+    An electrical simulation can inherit this class and it will replace MeSigma
+    operations with the heirarchical operators.
+    """
+
+    _clean_on_h_prop_update = ["_MeSigmaHierarchical", "_MeSigmaHierarchicalI"]
+
+    @property
+    def MeSigma(self):
+        """Get conductivity inner-product matrix."""
+        if getattr(self, "_MeSigmaHierarchical", None) is None:
+            M_prop = super().MeSigma
+            if self.face_conductance is not None:
+                M_prop += self._Me_face_conductance
+            if self.edge_area_conductance is not None:
+                M_prop += self._Me_edge_area_conductance
+            self._MeSigmaHierarchical = M_prop
+        return self._MeSigmaHierarchical
+
+    @property
+    def MeSigmaI(self):
+        """Get inverse of conductivity inner-product matrix."""
+        if getattr(self, "_MeSigmaHierarchicalI", None) is None:
+            if isinstance(self.mesh, discretize.base.BaseRegularMesh):
+                if TensorType(self.mesh, self.sigma) == 3:
+                    # Same failure as inverting the other property matrices.
+                    raise Exception("Solver needed to invert A.")
+                M_prop = sdinv(self.MeSigma)
+            else:
+                raise NotImplementedError(
+                    f"Inverse of physical property matrix 'MeSigma' "
+                    f"not supported for {type(self.mesh)} meshes."
+                )
+            self._MeSigmaHierarchicalI = M_prop
+        return self._MeSigmaHierarchicalI
+
+    def MeSigmaDeriv(self, u, v=None, adjoint=False):
+        """Compute derivative operation for conductivity inner-product matrix."""
+        out = super().MeSigmaDeriv(u, v, adjoint=adjoint)
+        if self.face_conductance_map is not None:
+            out += self._Me_face_conductance_deriv(u, v, adjoint=adjoint)
+        if self.edge_area_conductance_map is not None:
+            out += self._Me_edge_area_conductance_deriv(u, v, adjoint=adjoint)
+        return out
+
+    def MeSigmaIDeriv(self, u, v=None, adjoint=False):
+        """Compute derivative operation for inversion of conductivity inner-product matrix."""
+        MI_prop = self.MeSigmaI
+        u = MI_prop @ (MI_prop @ -u)
+        return self.MeSigmaDeriv(u, v, adjoint=adjoint)
+
+    @property
+    def _delete_on_model_update(self):
+        toDelete = super()._delete_on_model_update
+        if (
+            self.sigmaMap is not None
+            or self.rhoMap is not None
+            or self.face_conductance_map is not None
+            or self.edge_area_conductance_map is not None
+        ):
+            toDelete = toDelete + self._clean_on_h_prop_update
+        return toDelete
+
+    def __setattr__(self, name, value):
+        """Set items to delete on updating hierarchical electric properties."""
+        super().__setattr__(name, value)
+        if name in ["sigma", "rho", "face_conductance", "edge_area_conductance"]:
+            for mat in self._clean_on_h_prop_update:
+                if hasattr(self, mat):
+                    delattr(self, mat)

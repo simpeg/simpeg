@@ -3,7 +3,6 @@ import unittest
 from simpeg.electromagnetics import natural_source as nsem
 from scipy.constants import mu_0
 
-
 TOLr = 5e-2
 TOL = 1e-4
 FLR = 1e-20  # "zero", so if residual below this --> pass regardless of order
@@ -44,14 +43,11 @@ def JvecAdjointTest(
     )
 
     u = simulation.fields(m)
-    np.random.seed(1983)
-    v = np.random.rand(
-        simulation.survey.nD,
-    )
+    rng = np.random.default_rng(seed=1983)
+    v = rng.uniform(size=simulation.survey.nD)
     # print problem.PropMap.PropModel.nP
-    w = np.random.rand(
-        len(m),
-    )
+    w = rng.uniform(size=len(m))
+
     # print(problem.Jvec(m, w, u))
     vJw = v.ravel().dot(simulation.Jvec(m, w, u))
     wJtv = w.ravel().dot(simulation.Jtvec(m, v, u))

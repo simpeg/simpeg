@@ -21,7 +21,7 @@ from simpeg import (
     directives,
     inversion,
 )
-from discretize.utils import mesh_builder_xyz, refine_tree_xyz, active_from_xyz
+from discretize.utils import mesh_builder_xyz, active_from_xyz
 
 from simpeg import utils
 
@@ -61,7 +61,6 @@ rxLoc = np.c_[utils.mkvc(X.T), utils.mkvc(Y.T), utils.mkvc(Z.T) + 0.1]
 # Mesh parameters
 h = [5, 5, 5]
 padDist = np.ones((3, 2)) * 100
-octree_levels = [8, 4]
 
 # Create tiles
 local_indices = [rxLoc[:, 0] <= 0, rxLoc[:, 0] > 0]
@@ -76,11 +75,10 @@ for local_index in local_indices:
     local_mesh = mesh_builder_xyz(
         topo, h, padding_distance=padDist, depth_core=100, mesh_type="tree"
     )
-    local_mesh = refine_tree_xyz(
-        local_mesh,
+    local_mesh.refine_surface(
         local_survey.receiver_locations,
-        method="surface",
-        octree_levels=octree_levels,
+        level=-1,
+        padding_cells_by_level=3,
         finalize=True,
     )
 
@@ -120,7 +118,7 @@ ind = utils.model_builder.get_indices_block(
     np.r_[-10, -10, -30],
     np.r_[10, 10, -10],
     mesh.gridCC,
-)[0]
+)
 
 # Assign magnetization values
 model[ind] = 0.3
@@ -138,7 +136,7 @@ survey = gravity.survey.Survey(srcField)
 
 # Create the forward simulation for the global dataset
 simulation = gravity.simulation.Simulation3DIntegral(
-    survey=survey, mesh=mesh, rhoMap=idenMap, ind_active=activeCells
+    survey=survey, mesh=mesh, rhoMap=idenMap, active_cells=activeCells
 )
 
 # Compute linear forward operator and compute some data
@@ -166,7 +164,7 @@ for ii, local_survey in enumerate(local_surveys):
         survey=local_survey,
         mesh=local_meshes[ii],
         rhoMap=tile_map,
-        ind_active=local_actives,
+        active_cells=local_actives,
         sensitivity_path=os.path.join("Inversion", f"Tile{ii}.zarr"),
     )
 
@@ -197,7 +195,7 @@ for ii, local_misfit in enumerate(local_misfits):
         inject_local * (local_map * model), normal="Y", ax=ax, grid=True
     )
     ax.set_aspect("equal")
-    ax.set_title(f"Mesh {ii+1}. Active cells {local_map.local_active.sum()}")
+    ax.set_title(f"Mesh {ii + 1}. Active cells {local_map.local_active.sum()}")
 
 
 # Create active map to go from reduce set to full
@@ -228,7 +226,7 @@ m0 = np.ones(nC) * 1e-4  # Starting model
 
 # Add directives to the inversion
 opt = optimization.ProjectedGNCG(
-    maxIter=100, lower=-1.0, upper=1.0, maxIterLS=20, maxIterCG=10, tolCG=1e-3
+    maxIter=100, lower=-1.0, upper=1.0, maxIterLS=20, cg_maxiter=10, cg_rtol=1e-3
 )
 invProb = inverse_problem.BaseInvProblem(global_misfit, reg, opt)
 betaest = directives.BetaEstimate_ByEig(beta0_ratio=1e-1)
@@ -236,13 +234,13 @@ betaest = directives.BetaEstimate_ByEig(beta0_ratio=1e-1)
 # Here is where the norms are applied
 # Use a threshold parameter empirically based on the distribution of
 # model parameters
-update_IRLS = directives.Update_IRLS(
+update_IRLS = directives.UpdateIRLS(
     f_min_change=1e-4,
     max_irls_iterations=0,
-    coolEpsFact=1.5,
-    beta_tol=1e-2,
+    irls_cooling_factor=1.5,
+    misfit_tolerance=1e-2,
 )
-saveDict = directives.SaveOutputEveryIteration(save_txt=False)
+saveDict = directives.SaveOutputEveryIteration(on_disk=False)
 update_Jacobi = directives.UpdatePreconditioner()
 sensitivity_weights = directives.UpdateSensitivityWeights(every_iteration=False)
 inv = inversion.BaseInversion(

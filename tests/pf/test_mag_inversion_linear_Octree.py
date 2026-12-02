@@ -2,7 +2,9 @@ import shutil
 import unittest
 import numpy as np
 
-from discretize.utils import mesh_builder_xyz, refine_tree_xyz, active_from_xyz
+import pytest
+import matplotlib.pyplot as plt
+from discretize.utils import mesh_builder_xyz, active_from_xyz
 from simpeg import (
     directives,
     maps,
@@ -29,7 +31,7 @@ class MagInvLinProblemTest(unittest.TestCase):
         # Create a mesh
         h = [5, 5, 5]
         padDist = np.ones((3, 2)) * 100
-        nCpad = [2, 4, 2]
+        nCpad = [2, 3, 2]
 
         # Create grid of points for topography
         # Lets create a simple Gaussian topo and set the active cells
@@ -69,14 +71,7 @@ class MagInvLinProblemTest(unittest.TestCase):
             mesh_type="TREE",
         )
 
-        self.mesh = refine_tree_xyz(
-            self.mesh,
-            topo,
-            method="surface",
-            octree_levels=nCpad,
-            octree_levels_padding=nCpad,
-            finalize=True,
-        )
+        self.mesh.refine_surface(topo, padding_cells_by_level=nCpad, finalize=True)
 
         # Define an active cells from topo
         actv = active_from_xyz(self.mesh, topo)
@@ -103,7 +98,7 @@ class MagInvLinProblemTest(unittest.TestCase):
             self.mesh,
             survey=survey,
             chiMap=idenMap,
-            ind_active=actv,
+            active_cells=actv,
             store_sensitivities="ram",
             n_processes=None,
         )
@@ -130,13 +125,13 @@ class MagInvLinProblemTest(unittest.TestCase):
             lower=0.0,
             upper=10.0,
             maxIterLS=5,
-            maxIterCG=20,
-            tolCG=1e-4,
-            stepOffBoundsFact=1e-4,
+            cg_maxiter=20,
+            cg_rtol=1e-3,
+            active_set_grad_scale=1e-4,
         )
 
         invProb = inverse_problem.BaseInvProblem(dmis, reg, opt, beta=1e6)
-        IRLS = directives.Update_IRLS()
+        IRLS = directives.UpdateIRLS()
         update_Jacobi = directives.UpdatePreconditioner()
         sensitivity_weights = directives.UpdateSensitivityWeights()
         self.inv = inversion.BaseInversion(
@@ -147,16 +142,19 @@ class MagInvLinProblemTest(unittest.TestCase):
         # Run the inversion
         mrec = self.inv.run(self.model * 1e-4)
         residual = np.linalg.norm(mrec - self.model) / np.linalg.norm(self.model)
-
-        # import matplotlib.pyplot as plt
-        # plt.figure()
-        # ax = plt.subplot(1, 2, 1)
-        # self.mesh.plot_slice(self.actvMap*mrec, ax=ax, normal="Y", grid=True)
-        # ax = plt.subplot(1, 2, 2)
-        # self.mesh.plot_slice(self.actvMap*self.model, ax=ax, normal="Y", grid=True)
-        # plt.show()
-
         self.assertLess(residual, 0.5)
+
+    @pytest.mark.skip(reason="For validation only.")
+    def test_plot_results(self):
+        self.sim.store_sensitivities = "ram"
+        mrec = self.inv.run(self.model * 1e-4)
+
+        plt.figure()
+        ax = plt.subplot(1, 2, 1)
+        self.mesh.plot_slice(self.actvMap * mrec, ax=ax, normal="Y", grid=True)
+        ax = plt.subplot(1, 2, 2)
+        self.mesh.plot_slice(self.actvMap * self.model, ax=ax, normal="Y", grid=True)
+        plt.show()
 
     def tearDown(self):
         # Clean up the working directory

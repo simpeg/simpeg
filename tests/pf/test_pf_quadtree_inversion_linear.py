@@ -3,7 +3,7 @@ import unittest
 
 import numpy as np
 from discretize import TensorMesh
-from discretize.utils import mesh_builder_xyz, mkvc, refine_tree_xyz
+from discretize.utils import mesh_builder_xyz, mkvc
 
 from simpeg import (
     data_misfit,
@@ -50,20 +50,15 @@ class QuadTreeLinProblemTest(unittest.TestCase):
             padDist = np.ones((2, 2)) * 100
             nCpad = [2, 4]
 
-            mesh = mesh_builder_xyz(
+            self.mesh = mesh_builder_xyz(
                 topo[:, :2],
                 h,
                 padding_distance=padDist,
                 mesh_type="TREE",
             )
 
-            self.mesh = refine_tree_xyz(
-                mesh,
-                data[:, :2],
-                method="radial",
-                octree_levels=nCpad,
-                octree_levels_padding=nCpad,
-                finalize=True,
+            self.mesh.refine_points(
+                data[:, :2], padding_cells_by_level=nCpad, finalize=True
             )
 
             # elevations are Nx2 array of [bottom-southwest, top-northeast] corners
@@ -209,7 +204,7 @@ class QuadTreeLinProblemTest(unittest.TestCase):
                 survey=grav_survey,
                 rhoMap=self.idenMap_active,
                 store_sensitivities="ram",
-                ind_active=self.active_cells,
+                active_cells=self.active_cells,
             )
 
             # Already defined
@@ -243,7 +238,7 @@ class QuadTreeLinProblemTest(unittest.TestCase):
                 survey=mag_survey,
                 chiMap=self.idenMap_active,
                 store_sensitivities="ram",
-                ind_active=self.active_cells,
+                active_cells=self.active_cells,
             )
 
             # Already defined
@@ -284,18 +279,17 @@ class QuadTreeLinProblemTest(unittest.TestCase):
                 lower=-1.0,
                 upper=1.0,
                 maxIterLS=5,
-                maxIterCG=20,
-                tolCG=1e-4,
+                cg_maxiter=20,
+                cg_rtol=1e-3,
             )
 
             invProb = inverse_problem.BaseInvProblem(dmis, reg, opt, beta=beta)
 
             # Build directives
-            IRLS = directives.Update_IRLS(
+            IRLS = directives.UpdateIRLS(
                 f_min_change=1e-3,
                 max_irls_iterations=30,
-                beta_tol=1e-1,
-                beta_search=False,
+                misfit_tolerance=1e-1,
             )
             sensitivity_weights = directives.UpdateSensitivityWeights()
             update_Jacobi = directives.UpdatePreconditioner()
@@ -421,7 +415,7 @@ class QuadTreeLinProblemTest(unittest.TestCase):
         grav_survey = gravity.Survey(grav_srcField)
 
         self.assertRaises(
-            AttributeError,
+            ValueError,
             gravity.SimulationEquivalentSourceLayer,
             mesh3D,
             0.0,
@@ -458,7 +452,7 @@ class QuadTreeLinProblemTest(unittest.TestCase):
             -5.0 * np.ones(self.mesh.nC),
             survey=grav_survey,
             rhoMap=subset_idenMap,
-            ind_active=ind_active,
+            active_cells=ind_active,
         )
 
         print("Z_TOP OR Z_BOTTOM LENGTH MATCHING NACTIVE-CELLS ERROR TEST PASSED.")
