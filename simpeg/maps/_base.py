@@ -1175,7 +1175,9 @@ class Wires(object):
     ----------
     args : tuple
         Each input argument is a tuple (``str``, ``int``) that provides the name
-        and number of parameters for a given parameters type.
+        and number of parameters for a given parameters type. Alternatively, a
+        tuple (``str``, ``Projection``) can be provided to define a custom projection
+        mapping for a given parameter type.
 
     Examples
     --------
