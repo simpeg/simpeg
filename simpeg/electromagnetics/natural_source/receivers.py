@@ -2296,7 +2296,7 @@ class HorizontalDeterminant(RootGramDeterminant):
         )
 
 
-class ApparentConductivity(_ElectricAndMagneticReceiver):
+class ApparentConductivity(BaseNaturalSourceRx):
     r"""Receiver class for simulating apparent conductivity data (3D problems only).
 
     This class is used to simulate an apparent conductivity datum, in S/m.
