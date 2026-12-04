@@ -122,3 +122,45 @@ def convolve_with_waveform(func, waveform, times, fargs=None, fkwargs=None):
             val = integrate.quad(integral, a, b, epsabs=0.0, limit=500, args=t)[0]
             out[it] -= val
     return out
+
+
+def generate_diffusive_time_steps(
+    time_length, n_unique_sizes, n_steps_per_size, scale_factor
+):
+    """Generate effective time steps for modeling diffusion.
+
+    This utility generates effective time steps over a given length of time (`time_length`)
+    where the TDEM fields are dominated by diffusion. The step size is successively
+    increased by a factor `scale_factor` given the rate of decay of the TDEM fields is
+    expected to decrease over time. The number of unique step sizes and the number time
+    steps for each unique step size are set according to `n_unique_sizes` and
+    `n_steps_per_size`, respectively. This utility was primarily designed to efficiently
+    generate the time stepping during the off-time.
+
+    Parameters
+    ----------
+    time_length: float
+        The length of time in seconds over which you want to generate time steps.
+    n_unique_sizes: int
+        The number of unique time step sizes.
+    n_steps_per_size: int
+        The number of consecutive time steps used for each step size.
+    scale_factor: float
+        Scalar factor which defines the step size increase.
+
+    Return
+    ------
+    np.ndarray (n_steps,)
+        The time steps. The length is the product of `n_unique_sizes` and
+        `n_steps_per_size`.
+    """
+    intervals = [n_steps_per_size * scale_factor**ii for ii in range(n_unique_sizes)]
+
+    # Minimum step size
+    dt = time_length / sum(intervals)
+
+    time_steps = [
+        scale_factor**ii * dt * np.ones(n_steps_per_size)
+        for ii in range(n_unique_sizes)
+    ]
+    return np.hstack(time_steps)

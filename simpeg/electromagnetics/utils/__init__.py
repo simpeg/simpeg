@@ -27,6 +27,7 @@ Waveform Utilities
   k
   VTEMFun
   convolve_with_waveform
+  generate_diffusive_time_steps
 
 """
 
@@ -35,6 +36,7 @@ from .waveform_utils import (
     k,
     VTEMFun,
     convolve_with_waveform,
+    generate_diffusive_time_steps,
 )
 
 from .current_utils import (

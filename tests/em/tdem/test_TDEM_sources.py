@@ -1,6 +1,6 @@
-import unittest
-import re
+"""Tests for waveform classes."""
 
+import re
 import pytest
 import numpy as np
 import scipy.sparse as sp
@@ -16,15 +16,18 @@ from simpeg.electromagnetics.time_domain.sources import (
     TrapezoidWaveform,
     TriangularWaveform,
     VTEMWaveform,
+    FullDutyTriangularWaveform,
+    FullDutySquareWaveform,
 )
 
 
-class TestStepOffWaveform(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.times = np.linspace(start=0, stop=1e-2, num=11)
+class TestStepOffWaveform:
+    """Test StepOffWaveform."""
+
+    times = np.linspace(start=0, stop=1e-2, num=11)
 
     def test_waveform_with_default_off_time(self):
+        """Test for default off time."""
         step_off = StepOffWaveform()
         result = [step_off.eval(t) for t in self.times]
         expected = np.array([1.0] + [0.0] * 10)
@@ -41,9 +44,12 @@ class TestStepOffWaveform(unittest.TestCase):
 @pytest.mark.parametrize("ramp_start", [-1e-3, None, 0, 1e-3])
 @pytest.mark.parametrize("ramp_end", [1e-2, 5e-3])
 class TestRampOffWaveform:
+    """Tests for RampOffWaveform."""
+
     times = np.linspace(start=-1e-2, stop=2e-2, num=31)
 
     def test_waveform_evaluate(self, ramp_start, ramp_end):
+        """Test eval function."""
         if ramp_start is None:
             args = (ramp_end,)
         else:
@@ -56,7 +62,7 @@ class TestRampOffWaveform:
         assert_array_almost_equal(result, expected)
 
     def test_waveform_derivative(self, ramp_start, ramp_end):
-        # Test the waveform derivative at points between the time_nodes
+        """Test eval drivative function."""
         if ramp_start is None:
             args = (ramp_end,)
         else:
@@ -82,6 +88,7 @@ class TestRampOffWaveform:
 
 @pytest.mark.parametrize("attr", ["ramp_end", "off_time"])
 def test_ramp_off_time_is_ramp_end(attr):
+    """Test ramp deprecation."""
     t_off = 0.01
     if attr == "ramp_end":
         ramp = RampOffWaveform(t_off)
@@ -100,6 +107,7 @@ def test_ramp_off_time_is_ramp_end(attr):
 
 
 def test_ramp_off_bad_end():
+    """Test bad ending for ramp."""
     with pytest.raises(
         ValueError,
         match=re.escape("'ramp_end' must be a value in the range (0.1, inf]"),
@@ -108,6 +116,7 @@ def test_ramp_off_bad_end():
 
 
 def test_ramp_off_good_args():
+    """Test good arguments for ramp."""
     with pytest.warns(
         DeprecationWarning, match="`off_time` keyword arg has been deprecated.*"
     ):
@@ -155,6 +164,7 @@ def test_ramp_off_good_args():
 
 
 def test_ramp_off_bad_args():
+    """Test bad arguments for ramp."""
     with pytest.raises(
         TypeError,
         match=re.escape("Can not specify both `off_time` and a `ramp_end` value."),
@@ -212,12 +222,13 @@ def test_ramp_off_bad_args():
         RampOffWaveform(0.1, 0.2, ramp_end=0.0)
 
 
-class TestVTEMWaveform(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.times = np.linspace(start=0, stop=1e-2, num=11)
+class TestVTEMWaveform:
+    """Tests for VTEMWaveform."""
+
+    times = np.linspace(start=0, stop=1e-2, num=11)
 
     def test_waveform_with_default_param(self):
+        """Test default parameters."""
         vtem = VTEMWaveform()
         result = [vtem.eval(t) for t in self.times]
         expected = np.array(
@@ -226,6 +237,7 @@ class TestVTEMWaveform(unittest.TestCase):
         assert_array_almost_equal(result, expected)
 
     def test_waveform_with_custom_param(self):
+        """Test custom parameters."""
         vtem = VTEMWaveform(off_time=8e-3, peak_time=4e-3, ramp_on_rate=2.0)
         result = [vtem.eval(t) for t in self.times]
         expected = np.array(
@@ -234,7 +246,7 @@ class TestVTEMWaveform(unittest.TestCase):
         assert_array_almost_equal(result, expected)
 
     def test_waveform_derivative(self):
-        # Test the waveform derivative at points between the time_nodes
+        """Test the waveform derivative at points between the time_nodes."""
         wave = VTEMWaveform(off_time=8e-3, peak_time=4e-3, ramp_on_rate=2.0)
 
         def f(t):
@@ -254,12 +266,13 @@ class TestVTEMWaveform(unittest.TestCase):
         assert check_derivative(f, t0, dx=dt, plotIt=False, random_seed=643)
 
 
-class TestTrapezoidWaveform(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.times = np.linspace(start=0, stop=1e-2, num=11)
+class TestTrapezoidWaveform:
+    """Test TrapezoidWaveform."""
+
+    times = np.linspace(start=0, stop=1e-2, num=11)
 
     def test_waveform_with_symmetric_on_off(self):
+        """Test with symmetric on-off."""
         trapezoid = TrapezoidWaveform(
             ramp_on=np.r_[0.0, 2e-3], ramp_off=np.r_[6e-3, 8e-3]
         )
@@ -268,6 +281,7 @@ class TestTrapezoidWaveform(unittest.TestCase):
         assert_array_almost_equal(result, expected)
 
     def test_waveform_with_asymmetric_on_off(self):
+        """Test with asymmetric on-off."""
         trapezoid = TrapezoidWaveform(
             ramp_on=np.r_[0.0, 2e-3], ramp_off=np.r_[6e-3, 10e-3]
         )
@@ -276,7 +290,7 @@ class TestTrapezoidWaveform(unittest.TestCase):
         assert_array_almost_equal(result, expected)
 
     def test_waveform_derivative(self):
-        # Test the waveform derivative at points between the time_nodes
+        """Test the waveform derivative at points between the time_nodes."""
         wave = TrapezoidWaveform(ramp_on=np.r_[0.0, 2e-3], ramp_off=np.r_[6e-3, 10e-3])
 
         def f(t):
@@ -296,25 +310,27 @@ class TestTrapezoidWaveform(unittest.TestCase):
         assert check_derivative(f, t0, dx=dt, plotIt=False, random_seed=5277)
 
 
-class TestTriangularWaveform(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.times = np.linspace(start=0, stop=1e-2, num=11)
+class TestTriangularWaveform:
+    """Test TriangularWaveform."""
+
+    times = np.linspace(start=0, stop=1e-2, num=11)
 
     def test_waveform_with_symmetric_on_off(self):
+        """Test with symmetric on-off."""
         triangular = TriangularWaveform(start_time=0, peak_time=4e-3, off_time=8e-3)
         result = [triangular.eval(t) for t in self.times]
         expected = np.array([0.0, 0.25, 0.5, 0.75, 1.0, 0.75, 0.5, 0.25, 0.0, 0.0, 0.0])
         assert_array_almost_equal(result, expected)
 
     def test_waveform_with_asymmetric_on_off(self):
+        """Test with asymmetric on-off."""
         triangular = TriangularWaveform(start_time=0, peak_time=2e-3, off_time=6e-3)
         result = [triangular.eval(t) for t in self.times]
         expected = np.array([0.0, 0.5, 1.0, 0.75, 0.5, 0.25, 0.0, 0.0, 0.0, 0.0, 0.0])
         assert_array_almost_equal(result, expected)
 
     def test_waveform_derivative(self):
-        # Test the waveform derivative at points between the time_nodes
+        """Test the waveform derivative at points between the time_nodes."""
         wave = TriangularWaveform(start_time=0, peak_time=2e-3, off_time=6e-3)
 
         def f(t):
@@ -334,12 +350,13 @@ class TestTriangularWaveform(unittest.TestCase):
         assert check_derivative(f, t0, dx=dt, plotIt=False, random_seed=874)
 
 
-class TestQuarterSineRampOnWaveform(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.times = np.linspace(start=0, stop=1e-2, num=11)
+class TestQuarterSineRampOnWaveform:
+    """Tests for QuarterSineRampOnWaveform."""
+
+    times = np.linspace(start=0, stop=1e-2, num=11)
 
     def test_waveform_with_plateau(self):
+        """Test for waveform with plateau."""
         quarter_sine = QuarterSineRampOnWaveform(
             ramp_on=np.r_[0.0, 3e-3], ramp_off=np.r_[7e-3, 1e-2]
         )
@@ -351,6 +368,7 @@ class TestQuarterSineRampOnWaveform(unittest.TestCase):
         assert_array_almost_equal(result, expected)
 
     def test_waveform_without_plateau(self):
+        """Test for waveform without plateau."""
         quarter_sine = QuarterSineRampOnWaveform(
             ramp_on=np.r_[0.0, 5e-3], ramp_off=np.r_[5e-3, 1e-2]
         )
@@ -362,6 +380,7 @@ class TestQuarterSineRampOnWaveform(unittest.TestCase):
         assert_array_almost_equal(result, expected)
 
     def test_waveform_negative_plateau(self):
+        """Test for waveform with negative plateau."""
         quarter_sine = QuarterSineRampOnWaveform(
             ramp_on=np.r_[0.0, 8e-3], ramp_off=np.r_[2e-3, 1e-2]
         )
@@ -385,7 +404,7 @@ class TestQuarterSineRampOnWaveform(unittest.TestCase):
         assert_array_almost_equal(result, expected)
 
     def test_waveform_with_plateau_derivative(self):
-        # Test the waveform derivative at points between the time_nodes
+        """Test the waveform derivative at points between the time_nodes."""
         wave = QuarterSineRampOnWaveform(
             ramp_on=np.r_[0.0, 3e-3], ramp_off=np.r_[7e-3, 1e-2]
         )
@@ -407,7 +426,7 @@ class TestQuarterSineRampOnWaveform(unittest.TestCase):
         assert check_derivative(f, t0, dx=dt, plotIt=False, random_seed=7564)
 
     def test_waveform_without_plateau_derivative(self):
-        # Test the waveform derivative at points between the time_nodes
+        """Test the waveform derivative at points between the time_nodes."""
         wave = QuarterSineRampOnWaveform(
             ramp_on=np.r_[0.0, 5e-3], ramp_off=np.r_[5e-3, 1e-2]
         )
@@ -429,7 +448,7 @@ class TestQuarterSineRampOnWaveform(unittest.TestCase):
         assert check_derivative(f, t0, dx=dt, plotIt=False, random_seed=12)
 
     def test_waveform_negative_plateau_derivative(self):
-        # Test the waveform derivative at points between the time_nodes
+        """Test the waveform derivative at points between the time_nodes."""
         wave = QuarterSineRampOnWaveform(
             ramp_on=np.r_[0.0, 8e-3], ramp_off=np.r_[2e-3, 1e-2]
         )
@@ -451,12 +470,13 @@ class TestQuarterSineRampOnWaveform(unittest.TestCase):
         assert check_derivative(f, t0, dx=dt, plotIt=False, random_seed=52)
 
 
-class TestHalfSineWaveform(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.times = np.linspace(start=0, stop=1e-2, num=11)
+class TestHalfSineWaveform:
+    """Tests for HalfSineWaveform."""
+
+    times = np.linspace(start=0, stop=1e-2, num=11)
 
     def test_waveform_with_plateau(self):
+        """Test waveform with plateau."""
         half_sine = HalfSineWaveform(
             ramp_on=np.r_[0.0, 3e-3], ramp_off=np.r_[7e-3, 1e-2]
         )
@@ -468,6 +488,7 @@ class TestHalfSineWaveform(unittest.TestCase):
         assert_array_almost_equal(result, expected)
 
     def test_waveform_without_plateau(self):
+        """Test for waveform without plateau."""
         half_sine = HalfSineWaveform(
             ramp_on=np.r_[0.0, 5e-3], ramp_off=np.r_[5e-3, 1e-2]
         )
@@ -491,7 +512,7 @@ class TestHalfSineWaveform(unittest.TestCase):
         assert_array_almost_equal(result, expected)
 
     def test_waveform_with_plateau_derivative(self):
-        # Test the waveform derivative at points between the time_nodes
+        """Test the waveform derivative at points between the time_nodes."""
         wave = HalfSineWaveform(ramp_on=np.r_[0.0, 3e-3], ramp_off=np.r_[7e-3, 1e-2])
 
         def f(t):
@@ -511,7 +532,7 @@ class TestHalfSineWaveform(unittest.TestCase):
         assert check_derivative(f, t0, dx=dt, plotIt=False, random_seed=5)
 
     def test_waveform_without_plateau_derivative(self):
-        # Test the waveform derivative at points between the time_nodes
+        """Test the waveform derivative at points between the time_nodes."""
         wave = HalfSineWaveform(ramp_on=np.r_[0.0, 5e-3], ramp_off=np.r_[5e-3, 1e-2])
 
         def f(t):
@@ -531,12 +552,13 @@ class TestHalfSineWaveform(unittest.TestCase):
         assert check_derivative(f, t0, dx=dt, plotIt=False, random_seed=6)
 
 
-class TestPiecewiseLinearWaveform(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.times = np.linspace(start=0, stop=1e-2, num=11)
+class TestPiecewiseLinearWaveform:
+    """Tests for PiecewiseLinearWaveform."""
+
+    times = np.linspace(start=0, stop=1e-2, num=11)
 
     def test_waveform_with_default_param(self):
+        """Test for default parameters."""
         wave = PiecewiseLinearWaveform(
             [0, 0.0025, 0.005, 0.0075, 0.01], [0, 0.4, 1.0, 0.6, 0.0]
         )
@@ -547,7 +569,7 @@ class TestPiecewiseLinearWaveform(unittest.TestCase):
         assert_array_almost_equal(result, expected)
 
     def test_waveform_derivative(self):
-        # Test the waveform derivative at points between the time_nodes
+        """Test the waveform derivative at points between the time_nodes."""
         wave = PiecewiseLinearWaveform(
             [0, 0.0025, 0.005, 0.0075, 0.01], [0, 0.4, 1.0, 0.6, 0.0]
         )
@@ -569,12 +591,13 @@ class TestPiecewiseLinearWaveform(unittest.TestCase):
         assert check_derivative(f, t0, dx=dt, plotIt=False, random_seed=11)
 
 
-class TestExponentialWaveform(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.times = np.linspace(start=-1e-2, stop=1e-2, num=21)
+class TestExponentialWaveform:
+    """Tests for ExponentialWaveform."""
+
+    times = np.linspace(start=-1e-2, stop=1e-2, num=21)
 
     def test_waveform_with_default_param(self):
+        """Test for default parameters."""
         exponential_waveform = ExponentialWaveform()
         result = [exponential_waveform.eval(t) for t in self.times]
         expected = np.array(
@@ -605,6 +628,7 @@ class TestExponentialWaveform(unittest.TestCase):
         assert_array_almost_equal(result, expected)
 
     def test_waveform_with_custom_param(self):
+        """Test for custom parameters."""
         exponential_waveform = ExponentialWaveform(
             start_time=-8e-3, off_time=8e-3, peak_time=5e-3
         )
@@ -637,7 +661,7 @@ class TestExponentialWaveform(unittest.TestCase):
         assert_array_almost_equal(result, expected)
 
     def test_waveform_derivative(self):
-        # Test the waveform derivative at points between the time_nodes
+        """Test the waveform derivative at points between the time_nodes."""
         exponential_waveform = ExponentialWaveform(
             start_time=-8e-3, off_time=8e-3, peak_time=5e-3
         )
@@ -660,5 +684,34 @@ class TestExponentialWaveform(unittest.TestCase):
 
 
 def test_simple_source():
+    """Test for a simple source."""
     waveform = StepOffWaveform()
     assert waveform.eval(0.0) == 1.0
+
+
+class TestFullDutyTriangularWaveform:
+    """Tests for FullDutyTriangularWaveform."""
+
+    times = np.linspace(start=-1.5, stop=1.0, num=11)
+
+    def test_waveform(self):
+        """Test waveform eval."""
+        my_waveform = FullDutyTriangularWaveform(operating_frequency=0.5)
+        result = [my_waveform.eval(t) for t in self.times]
+        expected = np.array([0, 0.5, 1, 0.5, 0.0, -0.5, -1, -0.5, 0, 0.5, 1])
+
+        assert_array_almost_equal(result, expected)
+
+
+class TestFullDutySquareWaveform:
+    """Tests for FullDutySquareWaveform."""
+
+    times = np.linspace(start=-0.25, stop=0.25, num=11)
+
+    def test_waveform(self):
+        """Test waveform eval."""
+        my_waveform = FullDutySquareWaveform(operating_frequency=2.0)
+        result = [my_waveform.eval(t) for t in self.times]
+        expected = np.array([1, -1, -1, -1, -1, -1, 1, 1, 1, 1, 1])
+
+        assert_array_almost_equal(result, expected)
