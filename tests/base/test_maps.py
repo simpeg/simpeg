@@ -791,6 +791,35 @@ class TestWires(unittest.TestCase):
         np.testing.assert_equal(named_model.sigma, model[: mesh.shape_cells[2]])
         np.testing.assert_equal(named_model.mu_casing, 10)
 
+    def test_projections(self):
+        """Test basic wires mapping."""
+        mesh = discretize.TensorMesh([10, 10, 10])
+
+        proj_a = maps.Projection(mesh.n_cells + 1, np.arange(mesh.n_cells))
+
+        with pytest.raises(
+            TypeError,
+            match="All second argument to define wires must be of the same type",
+        ):
+            maps.Wires(
+                ("sigma", proj_a),
+                ("mu_casing", 1),
+            )
+
+        proj_b = maps.Projection(mesh.n_cells + 1, [mesh.n_cells])
+        wires = maps.Wires(
+            ("sigma", proj_a),
+            ("mu_casing", proj_b),
+        )
+
+        model = np.arange(mesh.n_cells + 1)
+        named_model = wires * model
+
+        np.testing.assert_equal(named_model.sigma, model[: mesh.n_cells])
+        np.testing.assert_equal(named_model.mu_casing, model[-1])
+
+        assert wires.deriv(model).shape[0] == mesh.n_cells + 1
+
 
 class TestSCEMT(unittest.TestCase):
     """Test spherical coordinates."""
