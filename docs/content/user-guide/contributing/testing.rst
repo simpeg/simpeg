@@ -29,6 +29,61 @@ should.
 Testing is performed with :code:`pytest` which is available through PyPI.
 Checkout the docs on `pytest <https://docs.pytest.org/>`_.
 
+Write new tests with pytest
+---------------------------
+
+Prefer plain :code:`pytest` functions for new tests. Many older tests use
+:code:`unittest.TestCase`, and those can stay as they are, but new tests do not
+need to follow the class-based style.
+
+Use :code:`@pytest.mark.parametrize` to run the same check with several inputs:
+
+.. code:: python
+
+    import discretize
+    import pytest
+
+    @pytest.mark.parametrize(
+        "shape, expected_dim",
+        [([4], 1), ([4, 4], 2), ([4, 4, 4], 3)],
+    )
+    def test_mesh_dimension(shape, expected_dim):
+        assert discretize.TensorMesh(shape).dim == expected_dim
+
+Use a fixture when several tests need the same object:
+
+.. code:: python
+
+    @pytest.fixture
+    def tensor_mesh():
+        return discretize.TensorMesh([4, 4])
+
+    def test_mesh_has_two_dimensions(tensor_mesh):
+        assert tensor_mesh.dim == 2
+
+Check expected exceptions and warnings with :code:`pytest.raises` and
+:code:`pytest.warns`. Prefer matching part of the message so the test checks the
+intended error or warning:
+
+.. code:: python
+
+    import math
+    import warnings
+
+    def test_invalid_square_root():
+        with pytest.raises(ValueError, match="math domain error"):
+            math.sqrt(-1)
+
+    def test_deprecation_warning():
+        with pytest.warns(UserWarning, match="deprecated"):
+            warnings.warn("this option is deprecated", UserWarning)
+
+For more details, see the pytest documentation on
+`parametrization <https://docs.pytest.org/en/stable/how-to/parametrize.html>`_,
+`fixtures <https://docs.pytest.org/en/stable/how-to/fixtures.html>`_, and
+`assertions about warnings and exceptions
+<https://docs.pytest.org/en/stable/how-to/assert.html#assertions-about-expected-exceptions>`_.
+
 
 Compare with known values
 -------------------------
