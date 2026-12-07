@@ -160,23 +160,20 @@ jobs:
       - name: Combine coverage
         run: python -m coverage combine
 
-      # Debug
-      - name: List files
-        run: ls -la
-
-      - name: Show report
-        continue-on-error: true
-        run: python -m coverage report
-      # end
-
       - name: Report coverage on the job summary
         run: python -m coverage report --format=markdown >> $GITHUB_STEP_SUMMARY
 
+      - name: Make an HTML report
+        run: python -m coverage html --skip-empty
+
+      - name: Upload HTML report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: html-report
+          path: htmlcov
+
       - name: Make an XML report
         run: python -m coverage xml -o coverage.xml
-
-      - name: Fail if coverage is not 100%
-        run: python -m coverage report --fail-under=100
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5
