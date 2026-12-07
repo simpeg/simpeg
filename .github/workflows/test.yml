@@ -17,10 +17,18 @@ defaults:
     # -e makes sure builds fail if any command fails
     shell: bash -e -o pipefail -l {0}
 
+# Define global env variables for all jobs
+env:
+  PYTHON: 3.15
+
+
 jobs:
 
+  # =========
+  # Run tests
+  # =========
   test:
-    name: tests
+    name: test
     runs-on: ubuntu-latest
     strategy:
       # Fail the job if at least one of them fails.
@@ -41,7 +49,6 @@ jobs:
           # - tests/dask
 
     env:
-      PYTHON: 3.15
       ENVIRONMENT: .ci/environment_test.yml
 
     steps:
@@ -104,3 +111,73 @@ jobs:
           include-hidden-files: true
         env:
           JOB_ID: "${{ job.check_run_id}}"
+
+
+  # ======================
+  # Uplaod coverage report
+  # ======================
+  upload-coverage:
+    name: upload-coverage
+    if: always()
+    needs: test
+    runs-on: ubuntu-latest
+
+    steps:
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          # Need to fetch more than the last commit so that setuptools_scm can
+          # create the correct version string. If the number of commits since
+          # the last release is greater than this, the version still be wrong.
+          # Increase if necessary.
+          fetch-depth: 100
+          # The GitHub token is preserved by default but this job doesn't need
+          # to be able to push to GitHub.
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          # Use latest Python, so it understands all syntax.
+          python-version: ${{ env.PYTHON }}
+
+      - name: Get the pip cache folder
+        id: pip-cache
+        run: echo "dir=$(pip cache dir)" >> $GITHUB_OUTPUT
+
+      - name: Setup caching for pip packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ steps.pip-cache.outputs.dir }}
+          key: ${{ runner.os }}-pip-coverage
+
+      - name: Download coverage artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: coverage_*
+          # If true, the downloaded artifacts will be in the same directory
+          # specified by path.
+          merge-multiple: true
+
+      - name: Install coverage.py
+        run: python -m pip install --upgrade coverage[toml]
+
+      - name: Combine coverage
+        run: python -m coverage combine
+
+      - name: Report coverage on the job summary
+        run: python -m coverage report --format=markdown >> $GITHUB_STEP_SUMMARY
+
+      - name: Make an XML report
+        run: python -m coverage xml -o coverage.xml
+
+      - name: Fail if coverage is not 100%
+        run: python -m coverage report --fail-under=100
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5
+        with:
+          files: ./coverage.xml
+          fail_ci_if_error: true
+          verbose: true
+          token: ${{ secrets.CODECOV_TOKEN }}
