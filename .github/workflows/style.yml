@@ -1,0 +1,56 @@
+name: code-style
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions: {}
+
+jobs:
+  check:
+    name: format and linting
+    runs-on: ubuntu-latest
+    env:
+      PARSE_REQUIREMENTS_SCRIPT: .ci/parse_style_requirements.py
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.15"
+
+      - name: Get the pip cache folder
+        id: pip-cache
+        run: echo "dir=$(pip cache dir)" >> $GITHUB_OUTPUT
+
+      - name: Setup caching for pip packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ steps.pip-cache.outputs.dir }}
+          key: ${{ runner.os }}-pip-${{ hashFiles('pyproject.toml') }}
+
+      - name: Install requirements
+        run: python -m pip install $(python $PARSE_REQUIREMENTS_SCRIPT)
+
+      - name: List installed packages
+        run: python -m pip freeze
+
+      - name: "Run flake8 (permissive)"
+        run: make flake
+
+      - name: "Run flake8 (fully, allowed to fail)"
+        continue-on-error: true
+        run: make flake-all
+
+      - name: "Run Ruff"
+        run: make ruff
+
+      - name: "Run Black"
+        run: make black
