@@ -65,6 +65,7 @@ style = [
     "flake8-docstrings==1.7.0",
     "flake8-pyproject==1.2.3",
     "ruff==0.16.6",
+    "zizmor",
 ]
 docs = [
     "sphinx",
