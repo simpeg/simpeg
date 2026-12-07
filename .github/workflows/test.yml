@@ -127,10 +127,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          # Need to fetch more than the last commit so that setuptools_scm can
-          # create the correct version string. If the number of commits since
-          # the last release is greater than this, the version still be wrong.
-          # Increase if necessary.
           fetch-depth: 100
           # The GitHub token is preserved by default but this job doesn't need
           # to be able to push to GitHub.
@@ -138,7 +134,6 @@ jobs:
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
-          # Use latest Python, so it understands all syntax.
           python-version: ${{ env.PYTHON }}
 
       - name: Get the pip cache folder
@@ -169,7 +164,7 @@ jobs:
       - name: List files
         run: ls -la
 
-      - name: List files
+      - name: Show report
         continue-on-error: true
         run: python -m coverage report
       # end
