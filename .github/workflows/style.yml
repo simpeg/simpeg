@@ -42,15 +42,21 @@ jobs:
       - name: List installed packages
         run: python -m pip freeze
 
-      - name: "Run flake8 (permissive)"
+      - name: Run flake8 (permissive)
         run: make flake
 
-      - name: "Run flake8 (fully, allowed to fail)"
-        continue-on-error: true
-        run: make flake-all
-
-      - name: "Run Ruff"
+      - name: Run Ruff
         run: make ruff
 
-      - name: "Run Black"
+      - name: Run Black
         run: make black
+
+      - name: Run zizmor
+        run: make check-actions
+        env:
+          # Set GH_TOKEN to allow zizmor to check online vulnerabilities
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run flake8 (fully, allowed to fail)
+        continue-on-error: true
+        run: make flake-all
