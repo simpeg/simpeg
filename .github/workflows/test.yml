@@ -1,4 +1,4 @@
-name: Tests
+name: Run tests
 
 on:
   pull_request:
@@ -20,7 +20,7 @@ defaults:
 jobs:
 
   test:
-    name: Test
+    name: tests
     runs-on: ubuntu-latest
     strategy:
       # Fail the job if at least one of them fails.
@@ -75,8 +75,25 @@ jobs:
         run: conda list
 
       - name: Install the package
-        run: python -m pip install --no-deps .
+        # Install in editable mode so we can get proper coverage reports
+        run: python -m pip install --no-deps --editable .
 
       - name: Run tests
         run: |
           pytest -v --cov --cov-config="pyproject.toml" -W "ignore::DeprecationWarning" ${{ matrix.test_target }}
+
+      - name: Rename the coverage output
+        run: |
+          mv .coverage .coverage.$JOB_ID
+        env:
+          JOB_ID: "${{ job.check_run_id}}"
+
+      - name: Upload coverage as artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: .coverage.*
+          name: coverage_$JOB_ID
+          if-no-files-found: ignore
+          include-hidden-files: true
+        env:
+          JOB_ID: "${{ job.check_run_id}}"
