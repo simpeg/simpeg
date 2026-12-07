@@ -165,6 +165,15 @@ jobs:
       - name: Combine coverage
         run: python -m coverage combine
 
+      # Debug
+      - name: List files
+        run: ls -la
+
+      - name: List files
+        continue-on-error: true
+        run: python -m coverage report
+      # end
+
       - name: Report coverage on the job summary
         run: python -m coverage report --format=markdown >> $GITHUB_STEP_SUMMARY
 
