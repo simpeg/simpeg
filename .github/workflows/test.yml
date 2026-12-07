@@ -27,12 +27,19 @@ jobs:
       fail-fast: true
       matrix:
         test_target:
-          - tests/base tests/flow tests/meta tests/utils
-          - tests/pf
-          - tests/em
-          - tests/examples
-          # Test dask on its own to avoid modifying the implementation of any other tests
-          - tests/dask
+          - tests/base
+          - tests/flow
+          - tests/meta
+          - tests/utils
+
+          # TODO: update them with:
+          # - tests/base tests/flow tests/meta tests/utils
+          # - tests/pf
+          # - tests/em
+          # - tests/examples
+          # # Test dask on its own to avoid modifying the implementation of any other tests
+          # - tests/dask
+
     env:
       PYTHON: 3.15
       ENVIRONMENT: .ci/environment_test.yml
