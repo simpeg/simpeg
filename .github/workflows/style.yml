@@ -1,4 +1,4 @@
-name: code-style
+name: Style and format
 
 on:
   pull_request:
@@ -10,7 +10,7 @@ permissions: {}
 
 jobs:
   check:
-    name: format and linting
+    name: check-style-format
     runs-on: ubuntu-latest
     env:
       PARSE_REQUIREMENTS_SCRIPT: .ci/parse_style_requirements.py
