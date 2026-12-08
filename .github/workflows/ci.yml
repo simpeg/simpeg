@@ -27,6 +27,8 @@ jobs:
     name: Tests
     uses: $/.github/workflows/tests.yml
     needs: style
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   docs:
     name: Docs

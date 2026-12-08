@@ -5,6 +5,9 @@ name: Run tests
 # Reference: https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows
 on:
   workflow_call:
+    secrets:
+      CODECOV_TOKEN:
+        required: true
 
 permissions: {}
 
