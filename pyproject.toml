@@ -6,6 +6,8 @@ build-backend = "setuptools.build_meta"
 [project]
 name = 'simpeg'
 description = "SimPEG: Simulation and Parameter Estimation in Geophysics"
+license = "MIT"
+license-files = ["LICENSE"]
 readme = 'README.rst'
 requires-python = '>=3.12'
 authors = [{ name = 'SimPEG developers', email = 'rowanc1@gmail.com' }]
@@ -24,7 +26,6 @@ classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python",
     "Topic :: Scientific/Engineering",
     "Topic :: Scientific/Engineering :: Mathematics",
@@ -36,9 +37,6 @@ classifiers = [
     "Natural Language :: English",
 ]
 dynamic = ["version"]
-
-[project.license]
-file = 'LICENSE'
 
 [project.urls]
 Homepage = 'https://simpeg.xyz'
