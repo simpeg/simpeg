@@ -137,7 +137,7 @@ jobs:
   # Uplaod coverage report
   # ======================
   upload-coverage:
-    name: Upload Coverage Report
+    name: Upload coverage report
     if: always()
     needs: test
     runs-on: ubuntu-latest

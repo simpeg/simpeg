@@ -10,7 +10,7 @@ permissions: {}
 
 jobs:
   check:
-    name: check-style-format
+    name: Check style and format
     runs-on: ubuntu-latest
     env:
       PARSE_REQUIREMENTS_SCRIPT: .ci/parse_style_requirements.py
