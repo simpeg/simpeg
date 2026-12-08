@@ -1,0 +1,79 @@
+name: Build and deploy
+
+on:
+  push:
+    branches:
+      - main
+  release:
+    types:
+      - published
+
+permissions: {}
+
+# Use bash by default in all jobs
+defaults:
+  run:
+    # The -l {0} is necessary for conda environments to be activated
+    # But this breaks on MacOS if using actions/setup-python:
+    # https://github.com/actions/setup-python/issues/132
+    # -e makes sure builds fail if any command fails
+    shell: bash -e -o pipefail -l {0}
+
+# Define global env variables for all jobs
+env:
+  PYTHON_VERSION: 3.15
+
+
+jobs:
+
+  pypi:
+    name: Build and deploy to PyPI
+    runs-on: ubuntu-latest
+    env:
+      PARSE_REQUIREMENTS_SCRIPT: .ci/parse_style_requirements.py
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.15"
+
+      - name: Install requirements
+        run: |
+          python -m pip install build twine
+
+      - name: List installed packages
+        run: python -m pip freeze
+
+      - name: "Configure local_scheme (except on release)"
+        if: success() && github.event_name == 'push'
+        run: |
+          # Change setuptools-scm local_scheme to "no-local-version" so the
+          # local part of the version isn't included, making the version string
+          # compatible with Test PyPI. Only do this when building for TestPyPI.
+          sed --in-place 's/node-and-date/no-local-version/g' pyproject.toml
+
+      - name: Create source distribution
+        run: python -m build --sdist .
+
+      - name: Check source distribution
+        run: twine check dist/*
+
+      - name: Publish to Test PyPI
+        # Only publish to TestPyPI after a push to main
+        if: success() && github.event_name == 'push'
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          # Allow existing releases on test PyPI without errors.
+          # NOT TO BE USED in PyPI!
+          skip-existing: true
+
+      - name: Publish to PyPI
+        # Only publish to PyPI when a published release triggers the build
+        if: success() && github.event_name == 'release' && github.event.action == 'published'
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
