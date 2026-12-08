@@ -57,6 +57,7 @@ jobs:
           # Set GH_TOKEN to allow zizmor to check online vulnerabilities
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Run flake8 (fully, allowed to fail)
-        continue-on-error: true
-        run: make flake-all
+      # TODO: make a decision whether we should leave this or not. If we leave it, try to get rid of the exit code 2 it raises (false alarm).
+      # - name: Run flake8 (fully, allowed to fail)
+      #   continue-on-error: true
+      #   run: make flake-all
