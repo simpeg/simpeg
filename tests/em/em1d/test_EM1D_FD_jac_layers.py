@@ -1,4 +1,3 @@
-import unittest
 from simpeg import maps
 from discretize import tests, TensorMesh
 import simpeg.electromagnetics.frequency_domain as fdem
@@ -6,13 +5,13 @@ import numpy as np
 from scipy.constants import mu_0
 
 
-class EM1D_FD_Jacobian_Test_MagDipole(unittest.TestCase):
+class TestEM1D_FD_Jacobian_MagDipole:
     # Tests 2nd order convergence of Jvec and Jtvec for magnetic dipole sources.
     # - All src and rx orientations
     # - All rx components
     # - Span many frequencies
     # - Tests derivatives wrt sigma, mu, thicknesses and h
-    def setUp(self):
+    def setup_method(self):
         # Layers and topography
         nearthick = np.logspace(-1, 1, 5)
         deepthick = np.logspace(1, 2, 10)
@@ -120,7 +119,7 @@ class EM1D_FD_Jacobian_Test_MagDipole(unittest.TestCase):
         passed = tests.check_derivative(
             derChk, m_1D, num=4, dx=dm, plotIt=False, eps=1e-15, random_seed=9186724
         )
-        self.assertTrue(passed)
+        assert passed
         if passed:
             print("EM1DFM MagDipole Jvec test works")
 
@@ -167,18 +166,18 @@ class EM1D_FD_Jacobian_Test_MagDipole(unittest.TestCase):
         passed = tests.check_derivative(
             derChk, m_ini, num=4, plotIt=False, eps=1e-27, random_seed=2345
         )
-        self.assertTrue(passed)
+        assert passed
         if passed:
             print("EM1DFM MagDipole Jtvec test works")
 
 
-class EM1D_FD_Jacobian_Test_CircularLoop(unittest.TestCase):
+class TestEM1D_FD_Jacobian_CircularLoop:
     # Tests 2nd order convergence of Jvec and Jtvec for horizontal loop sources.
     # - All rx orientations
     # - All rx components
     # - Span many frequencies
     # - Tests derivatives wrt sigma, mu, thicknesses and h
-    def setUp(self):
+    def setup_method(self):
         nearthick = np.logspace(-1, 1, 5)
         deepthick = np.logspace(1, 2, 10)
         thicknesses = np.r_[nearthick, deepthick]
@@ -283,7 +282,7 @@ class EM1D_FD_Jacobian_Test_CircularLoop(unittest.TestCase):
         passed = tests.check_derivative(
             derChk, m_1D, num=4, dx=dm, plotIt=False, eps=1e-15, random_seed=664
         )
-        self.assertTrue(passed)
+        assert passed
         if passed:
             print("EM1DFM Circular Loop Jvec test works")
 
@@ -330,18 +329,18 @@ class EM1D_FD_Jacobian_Test_CircularLoop(unittest.TestCase):
         passed = tests.check_derivative(
             derChk, m_ini, num=4, plotIt=False, eps=1e-27, random_seed=42
         )
-        self.assertTrue(passed)
+        assert passed
         if passed:
             print("EM1DFM Circular Loop Jtvec test works")
 
 
-class EM1D_FD_Jacobian_Test_LineCurrent(unittest.TestCase):
+class TestEM1D_FD_Jacobian_LineCurrent:
     # Tests 2nd order convergence of Jvec and Jtvec for piecewise linear loop.
     # - All rx orientations
     # - All rx components
     # - Span many frequencies
     # - Tests derivatives wrt sigma, mu, thicknesses and h
-    def setUp(self):
+    def setup_method(self):
         x_path = np.array([-2, -2, 2, 2, -2])
         y_path = np.array([-1, 1, 1, -1, -1])
         frequencies = np.logspace(0, 4)
@@ -426,7 +425,7 @@ class EM1D_FD_Jacobian_Test_LineCurrent(unittest.TestCase):
         passed = tests.check_derivative(
             derChk, m_1D, num=4, dx=dm, plotIt=False, eps=1e-15, random_seed=1123
         )
-        self.assertTrue(passed)
+        assert passed
         if passed:
             print("EM1DFM Piecewise Linear Loop Jtvec test works")
 
@@ -470,10 +469,6 @@ class EM1D_FD_Jacobian_Test_LineCurrent(unittest.TestCase):
         passed = tests.check_derivative(
             derChk, m_ini, num=4, plotIt=False, eps=1e-27, random_seed=124
         )
-        self.assertTrue(passed)
+        assert passed
         if passed:
             print("EM1DFM Piecewise Linear Loop Jtvec test works")
-
-
-if __name__ == "__main__":
-    unittest.main()
