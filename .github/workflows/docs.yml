@@ -25,7 +25,7 @@ env:
 jobs:
 
   docs:
-    name: docs
+    name: Build docs
     runs-on: ubuntu-latest
     env:
       ENVIRONMENT: .ci/environment_test.yml
