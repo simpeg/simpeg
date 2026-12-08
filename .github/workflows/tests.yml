@@ -1,0 +1,201 @@
+name: Run tests
+
+on:
+  # Reusable workflow. It can be triggered by other workflows, like ci.yml.
+  # Reference: https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows
+  workflow_call:
+    secrets:
+      CODECOV_TOKEN:
+        required: true
+
+  # Manually triggered event. Allow to select Python version in the web interface.
+  workflow_dispatch:
+    inputs:
+      python-version:
+        description: "Python version"
+        required: true
+        default: "3.15"
+        type: string
+
+  # Scheduled event. Run at midnight of every Monday on default branch.
+  schedule:
+    - cron: "0 0 * * 1"
+      timezone: "UTC"
+
+
+permissions: {}
+
+# Use bash by default in all jobs
+defaults:
+  run:
+    # The -l {0} is necessary for conda environments to be activated
+    # But this breaks on MacOS if using actions/setup-python:
+    # https://github.com/actions/setup-python/issues/132
+    # -e makes sure builds fail if any command fails
+    shell: bash -e -o pipefail -l {0}
+
+
+# Define global env variables for all jobs
+env:
+  # Define the Python version conditionally:
+  # if it was manually triggered, use the inputs.python variable, else use a default value.
+  PYTHON_VERSION: ${{ inputs.python-version || '3.15' }}
+
+
+jobs:
+
+  # =========
+  # Run tests
+  # =========
+  test:
+    name: Run tests
+    runs-on: ubuntu-latest
+    strategy:
+      # Fail the job if at least one of them fails.
+      fail-fast: true
+      matrix:
+        test_target:
+          - tests/base
+          - tests/flow
+          - tests/meta
+          - tests/utils
+
+          # TODO: update them with:
+          # - tests/base tests/flow tests/meta tests/utils
+          # - tests/pf
+          # - tests/em
+          # - tests/examples
+          # # Test dask on its own to avoid modifying the implementation of any other tests
+          # - tests/dask
+
+    env:
+      CONDA_ENV_FILE: .ci/environment_test.yml
+
+    steps:
+      # Checks-out your repository under $GITHUB_WORKSPACE
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          # Need to fetch more than the last commit so that setuptools-scm can
+          # create the correct version string. If the number of commits since
+          # the last release is greater than this, the version still be wrong.
+          # Increase if necessary.
+          fetch-depth: 100
+          # The GitHub token is preserved by default but this job doesn't need
+          # to be able to push to GitHub.
+          persist-credentials: false
+
+      # Need the tags so that setuptools-scm can form a valid version number
+      - name: Fetch git tags
+        run: git fetch origin 'refs/tags/*:refs/tags/*'
+
+      - name: Setup caching for conda packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/conda_pkgs_dir
+          key: conda-${{ env.PYTHON_VERSION }}-${{ hashFiles(env.CONDA_ENV_FILE) }}
+
+      - name: Setup Miniforge
+        uses: conda-incubator/setup-miniconda@be893c923ea9cf1cf7cd510fbdde27c7e18cbdcb
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          miniforge-version: latest
+          channels: conda-forge
+          conda-remove-defaults: "true"
+          activate-environment: simpeg-test
+          environment-file: ${{ env.CONDA_ENV_FILE }}
+
+      - name: List installed packages
+        run: conda list
+
+      - name: Install the package
+        # Install in editable mode so we can get proper coverage reports
+        run: python -m pip install --no-deps --editable .
+
+      - name: Run tests
+        run: |
+          pytest -v --cov --cov-config="pyproject.toml" -W "ignore::DeprecationWarning" ${{ matrix.test_target }}
+
+      - name: Rename the coverage output
+        run: |
+          mv .coverage .coverage.$JOB_ID
+        env:
+          JOB_ID: "${{ job.check_run_id}}"
+
+      - name: Upload coverage as artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: .coverage.*
+          name: coverage_${{ env.JOB_ID }}
+          if-no-files-found: ignore
+          include-hidden-files: true
+        env:
+          JOB_ID: "${{ job.check_run_id}}"
+
+
+  # ======================
+  # Uplaod coverage report
+  # ======================
+  upload-coverage:
+    name: Upload coverage report
+    if: always()
+    needs: test
+    runs-on: ubuntu-latest
+
+    steps:
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 100
+          # The GitHub token is preserved by default but this job doesn't need
+          # to be able to push to GitHub.
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Get the pip cache folder
+        id: pip-cache
+        run: echo "dir=$(pip cache dir)" >> $GITHUB_OUTPUT
+
+      - name: Setup caching for pip packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ steps.pip-cache.outputs.dir }}
+          key: ${{ runner.os }}-pip-coverage
+
+      - name: Download coverage artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: coverage_*
+          # If true, the downloaded artifacts will be in the same directory
+          # specified by path.
+          merge-multiple: true
+
+      - name: Install coverage.py
+        run: python -m pip install --upgrade coverage[toml]
+
+      - name: Combine coverage
+        run: python -m coverage combine
+
+      - name: Make an HTML report
+        run: python -m coverage html --skip-empty
+
+      - name: Upload HTML report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: html-report
+          path: htmlcov
+
+      - name: Make an XML report
+        run: python -m coverage xml -o coverage.xml
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5
+        with:
+          files: ./coverage.xml
+          fail_ci_if_error: true
+          verbose: true
+          token: ${{ secrets.CODECOV_TOKEN }}

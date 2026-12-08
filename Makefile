@@ -1,5 +1,4 @@
 STYLE_CHECK_FILES = simpeg examples tutorials tests
-GITHUB_ACTIONS=.github/workflows
 
 .PHONY: help docs clean check black flake flake-all ruff check-actions
 
@@ -39,4 +38,4 @@ ruff:
 	ruff check ${STYLE_CHECK_FILES}
 
 check-actions:
-	zizmor ${GITHUB_ACTIONS}
+	zizmor .github/workflows

@@ -63,6 +63,7 @@ style = [
     "flake8-docstrings==1.7.0",
     "flake8-pyproject==1.2.3",
     "ruff==0.16.6",
+    "zizmor",
 ]
 docs = [
     "sphinx",
@@ -97,6 +98,9 @@ branch = true
 source = ["simpeg", "tests", "examples", "tutorials"]
 concurrency = ["thread", "multiprocessing"]
 parallel = true
+omit = [
+    "simpeg/version.py",
+]
 
 [tool.coverage.report]
 ignore_errors = false
@@ -122,9 +126,6 @@ exclude_also = [
     # Don't complain about abstract methods, they aren't run:
     "@(abc\\.)?abstractmethod",
 ]
-
-[tool.coverage.html]
-directory = "coverage_html_report"
 
 [tool.black]
 required-version = '26.10.1'

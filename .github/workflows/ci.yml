@@ -1,0 +1,36 @@
+# Continuous integration workflow
+# -------------------------------
+# This workflow acts as a director, making use of other reusable workflows to
+# check code style, run tests, and build documentation.
+# It sets dependencies between workflows through the `needs` option.
+#
+# This workflow doesn't make any deployments.
+
+name: CI
+
+# Run on every Pull Request and after every push to the `main` branch.
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions: {}
+
+jobs:
+
+  style:
+    name: Style
+    uses: $/.github/workflows/style.yml
+
+  tests:
+    name: Tests
+    uses: $/.github/workflows/tests.yml
+    needs: style
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+  docs:
+    name: Docs
+    uses: $/.github/workflows/docs.yml
+    needs: tests
