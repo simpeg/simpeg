@@ -1175,7 +1175,9 @@ class Wires(object):
     ----------
     args : tuple
         Each input argument is a tuple (``str``, ``int``) that provides the name
-        and number of parameters for a given parameters type.
+        and number of parameters for a given parameters type. Alternatively, a
+        tuple (``str``, ``Projection``) can be provided to define a custom projection
+        mapping for a given parameter type.
 
     Examples
     --------
@@ -1215,31 +1217,48 @@ class Wires(object):
 
     """
 
-    def __init__(self, *args):
+    def __init__(self, *args: tuple[str, int | Projection]):
+        arg_type = None
         for arg in args:
             assert (
                 isinstance(arg, tuple)
                 and len(arg) == 2
                 and isinstance(arg[0], str)
-                and
-                # TODO: this should be extended to a slice.
-                isinstance(arg[1], (int, np.integer))
+                and isinstance(arg[1], (int, np.integer, Projection))
             ), (
-                "Each wire needs to be a tuple: (name, length). "
+                "Each wire needs to be a tuple: (name, length) or (name, Projection). "
                 "You provided: {}".format(arg)
             )
+            if arg_type is None:
+                arg_type = type(arg[1])
+            elif arg_type is not type(arg[1]):
+                raise TypeError(
+                    "All second argument to define wires must be of the same type. You provided: {} and {}".format(
+                        arg_type, type(arg[1])
+                    )
+                )
 
-        self._nP = int(np.sum([w[1] for w in args]))
+        self._nP = next(
+            (wire.nP for _, wire in args if isinstance(wire, Projection)),
+            int(sum(size for _, size in args if isinstance(size, (int, np.integer)))),
+        )
         start = 0
         maps = []
         for arg in args:
-            wire = Projection(self.nP, slice(start, start + arg[1]))
+
+            if isinstance(arg[1], (int, np.integer)):
+                wire = Projection(self.nP, slice(start, start + arg[1]))
+                start += arg[1]
+            else:
+                wire = arg[1]
+
             setattr(self, arg[0], wire)
             maps += [(arg[0], wire)]
-            start += arg[1]
-        self.maps = maps
 
-        self._tuple = namedtuple("Model", [w[0] for w in args])
+        self.maps = maps
+        self._nP = maps[0][1].nP
+        self._tuple = namedtuple("Model", [name for name, _ in args])
+        self._projection = sp.vstack([wire.P for _, wire in self.maps])
 
     def __mul__(self, val):
         assert isinstance(val, np.ndarray)
@@ -1258,6 +1277,22 @@ class Wires(object):
             Number of parameters that the mapping acts on.
         """
         return self._nP
+
+    def deriv(self, m):
+        """
+        Derivative of the mapping with respect to the input parameters
+
+        Parameters
+        ----------
+        m : (n_param, ) numpy.ndarray
+            The model for which the gradient is evaluated.
+
+        Returns
+        -------
+        (n_param, ) numpy.ndarray
+            The Gradient of the mapping function evaluated for the model provided.
+        """
+        return self._projection
 
 
 class TileMap(IdentityMap):
