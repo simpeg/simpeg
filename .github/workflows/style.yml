@@ -1,10 +1,10 @@
 name: Style and format
 
+# This is a reusable workflow.
+# It's only triggered by other workflows, like ci.yml.
+# Reference: https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows
 on:
-  pull_request:
-  push:
-    branches:
-      - main
+  workflow_call:
 
 permissions: {}
 
