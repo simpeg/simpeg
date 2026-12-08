@@ -1,13 +1,27 @@
 name: Run tests
 
-# This is a reusable workflow.
-# It's only triggered by other workflows, like ci.yml.
-# Reference: https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows
 on:
+  # Reusable workflow. It can be triggered by other workflows, like ci.yml.
+  # Reference: https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows
   workflow_call:
     secrets:
       CODECOV_TOKEN:
         required: true
+
+  # Manually triggered event. Allow to select Python version in the web interface.
+  workflow_dispatch:
+    inputs:
+      python-version:
+        description: "Python version"
+        required: true
+        default: "3.15"
+        type: string
+
+  # Scheduled event. Run at midnight of every Monday on default branch.
+  schedule:
+    - cron: "0 0 * * 1"
+      timezone: "UTC"
+
 
 permissions: {}
 
@@ -20,9 +34,12 @@ defaults:
     # -e makes sure builds fail if any command fails
     shell: bash -e -o pipefail -l {0}
 
+
 # Define global env variables for all jobs
 env:
-  PYTHON: 3.15
+  # Define the Python version conditionally:
+  # if it was manually triggered, use the inputs.python variable, else use a default value.
+  PYTHON_VERSION: ${{ inputs.python-version || '3.15' }}
 
 
 jobs:
@@ -31,7 +48,7 @@ jobs:
   # Run tests
   # =========
   test:
-    name: test
+    name: Run tests
     runs-on: ubuntu-latest
     strategy:
       # Fail the job if at least one of them fails.
@@ -52,7 +69,7 @@ jobs:
           # - tests/dask
 
     env:
-      ENVIRONMENT: .ci/environment_test.yml
+      CONDA_ENV_FILE: .ci/environment_test.yml
 
     steps:
       # Checks-out your repository under $GITHUB_WORKSPACE
@@ -76,17 +93,17 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/conda_pkgs_dir
-          key: conda-${{ env.PYTHON }}-${{ hashFiles(env.ENVIRONMENT) }}
+          key: conda-${{ env.PYTHON_VERSION }}-${{ hashFiles(env.CONDA_ENV_FILE) }}
 
       - name: Setup Miniforge
         uses: conda-incubator/setup-miniconda@be893c923ea9cf1cf7cd510fbdde27c7e18cbdcb
         with:
-          python-version: ${{ env.PYTHON }}
+          python-version: ${{ env.PYTHON_VERSION }}
           miniforge-version: latest
           channels: conda-forge
           conda-remove-defaults: "true"
           activate-environment: simpeg-test
-          environment-file: ${{ env.ENVIRONMENT }}
+          environment-file: ${{ env.CONDA_ENV_FILE }}
 
       - name: List installed packages
         run: conda list
@@ -120,7 +137,7 @@ jobs:
   # Uplaod coverage report
   # ======================
   upload-coverage:
-    name: upload-coverage
+    name: Upload Coverage Report
     if: always()
     needs: test
     runs-on: ubuntu-latest
@@ -137,7 +154,7 @@ jobs:
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
-          python-version: ${{ env.PYTHON }}
+          python-version: ${{ env.PYTHON_VERSION }}
 
       - name: Get the pip cache folder
         id: pip-cache
