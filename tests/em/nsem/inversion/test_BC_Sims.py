@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 import unittest
 from scipy.constants import mu_0
 from discretize.tests import check_derivative
@@ -65,6 +66,13 @@ def create_simulation_1d(sim_type, deriv_type):
             [[0]], orientation="yx", component="apparent_resistivity"
         ),
         nsem.receivers.Impedance([[0]], orientation="yx", component="phase"),
+        # Use a depth where the magnetic field differs from the surface field.
+        nsem.receivers.Impedance(
+            [[0]],
+            locations_h=[[-500]],
+            orientation="xy",
+            component="apparent_resistivity",
+        ),
     ]
     src_list = [nsem.sources.Planewave(rx_list, frequency=f) for f in frequencies]
     survey = nsem.Survey(src_list)
@@ -229,6 +237,25 @@ def create_simulation_2d(sim_type, deriv_type, mesh_type, fixed_boundary=False):
             **sim_kwargs,
         )
     return sim, test_mod
+
+
+@pytest.mark.parametrize("sim_type", ["e", "h"])
+def test_1d_magnetic_locations(sim_type):
+    sim, model = create_simulation_1d(sim_type, "sigma")
+    source = sim.survey.source_list[0]
+    receiver = source.receiver_list[-1]
+    fields = sim.fields(model)
+
+    electric_grid = fields.aliasFields["e"][1]
+    magnetic_grid = fields.aliasFields["h"][1]
+    electric = sim.mesh.get_interpolation_matrix(receiver.locations_e, electric_grid)
+    magnetic = sim.mesh.get_interpolation_matrix(receiver.locations_h, magnetic_grid)
+    impedance = (electric @ fields[source, "e"][:, 0]) / (
+        magnetic @ fields[source, "h"][:, 0]
+    )
+    resistivity = np.abs(impedance) ** 2 / (2 * np.pi * source.frequency * mu_0)
+
+    np.testing.assert_allclose(receiver.eval(source, sim.mesh, fields), resistivity)
 
 
 class Sim_1D(unittest.TestCase):

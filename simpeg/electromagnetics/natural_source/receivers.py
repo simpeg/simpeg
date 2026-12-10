@@ -356,7 +356,7 @@ class Impedance(_ElectricAndMagneticReceiver):
                 e_loc = f.aliasFields["e"][1]
                 h_loc = f.aliasFields["h"][1]
                 PE = self.getP(mesh, e_loc)
-                PH = self.getP(mesh, h_loc)
+                PH = self.getP(mesh, h_loc, 1)
             elif mesh.dim == 2:
                 if self.orientation == "xy":
                     PE = self.getP(mesh, "Ex", 0)
@@ -406,7 +406,7 @@ class Impedance(_ElectricAndMagneticReceiver):
                 e_loc = f.aliasFields["e"][1]
                 h_loc = f.aliasFields["h"][1]
                 PE = self.getP(mesh, e_loc)
-                PH = self.getP(mesh, h_loc)
+                PH = self.getP(mesh, h_loc, 1)
             elif mesh.dim == 2:
                 if self.orientation == "xy":
                     PE = self.getP(mesh, "Ex", 0)
