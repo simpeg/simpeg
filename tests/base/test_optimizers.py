@@ -432,3 +432,42 @@ class TestProjectedGNCG:
 
             with pytest.raises(NotImplementedError, match=match):
                 getattr(opt, old_name)
+
+
+class TestScaleSearchDirection:
+
+    @pytest.mark.parametrize(
+        ("p", "max_step", "expected"),
+        [
+            (np.array([0.0, 4.0, -6.0]), 2.0, np.array([0.0, 4.0 / 3.0, -2.0])),
+            (np.array([-10.0, -4.0, 0.0]), 2.0, np.array([-2.0, -0.8, 0.0])),
+            (np.array([-10.0, -4.0, -2.0]), 1.0, np.array([-1.0, -0.4, -0.2])),
+            (np.array([6.0, -4.0, 0.0]), 2.0, np.array([2.0, -4.0 / 3.0, 0.0])),
+            (np.array([1.0, -2.0, 0.5]), 5.0, np.array([1.0, -2.0, 0.5])),
+            (np.array([0.0, 0.0, 0.0]), 1.0, np.array([0.0, 0.0, 0.0])),
+            (np.array([0.0, 4.0, -6.0]), np.inf, np.array([0.0, 4.0, -6.0])),
+        ],
+        ids=[
+            "negative_dominant_mixed",
+            "negative_with_zero_max",
+            "all_negative",
+            "positive_dominant",
+            "within_max_step",
+            "zero_vector",
+            "infinite_max_step",
+        ],
+    )
+    def test_scale_search_direction(self, p, max_step, expected):
+        opt = optimization.Minimize(maxStep=max_step)
+        scaled = opt.scaleSearchDirection(p)
+        npt.assert_allclose(scaled, expected)
+        assert np.max(np.abs(scaled)) <= max_step + 1e-12
+
+    def test_minimize_respects_max_step_negative_direction(self):
+        # Gradient at x0=[0, 0] is [5, -1], so initial steepest descent
+        # direction is p = [-5, 1] whose largest magnitude is negative.
+        func = get_quadratic(sp.identity(2).tocsr(), np.array([5.0, -1.0]))
+        opt = optimization.SteepestDescent(maxStep=0.5, maxIter=1)
+        x1 = opt.minimize(func, np.zeros(2))
+        assert np.max(np.abs(x1)) <= 0.5 + 1e-12
+        npt.assert_allclose(x1, np.array([-0.5, 0.1]))

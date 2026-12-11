@@ -713,8 +713,9 @@ class Minimize(object):
             The scaled search direction.
         """
 
-        if self.maxStep < np.abs(p.max()):
-            p = self.maxStep * p / np.abs(p.max())
+        max_p = np.max(np.abs(p))
+        if self.maxStep < max_p:
+            p = self.maxStep * p / max_p
         return p
 
     nameLS = "Armijo linesearch"  #: The line-search name
