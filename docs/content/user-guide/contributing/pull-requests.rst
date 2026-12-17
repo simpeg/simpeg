@@ -5,6 +5,13 @@ Pull Requests
 
 We welcome contributions to SimPEG in the form of pull requests (PR).
 
+Follow the templates
+--------------------
+
+Use the repository's templates and keep their headings. This applies to pull
+requests opened through the command line or API too. If you used generative AI,
+see our :ref:`AI policy <ai-policy>` and complete the "AI disclosure" section.
+
 Stages of a pull request
 ------------------------
 

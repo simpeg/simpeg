@@ -71,6 +71,22 @@ fixes a bug, adds a new feature, improves the documentation or extends our
 tests. In the following pages you'll find information on how to get started to
 contribute with new code to SimPEG.
 
+First contribution? Talk to us first
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+If you have not contributed to SimPEG before and want to add a new feature, ask
+and engage with the community before opening a pull request. Open an issue (or
+join us on Mattermost), describe what you want to do and why, and wait for a
+maintainer to agree. Link that discussion in your pull request. See also our
+:ref:`policy on the use of generative AI <ai-policy>`.
+
+Ask before fixing an existing issue
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Before starting a fix for an existing issue, ask in that issue whether someone
+is already working on it, and wait for a reply. Check for linked or open pull
+requests too.
+
 Licensing
 ~~~~~~~~~
 
