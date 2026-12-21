@@ -1,3 +1,5 @@
+import numpy as np
+
 from ....utils import (
     sdiag,
     validate_string,
@@ -411,9 +413,9 @@ class Dipole(BaseRx):
         if mesh in self._Ps:
             return self._Ps[mesh]
 
-        P0 = mesh.get_interpolation_matrix(self.locations[0], projected_grid)
-        P1 = mesh.get_interpolation_matrix(self.locations[1], projected_grid)
-        P = P0 - P1
+        n = self.locations[0].shape[0]
+        P_all = mesh.get_interpolation_matrix(np.vstack(self.locations), projected_grid)
+        P = P_all[:n] - P_all[n:]
 
         if self.storeProjections:
             self._Ps[mesh] = P

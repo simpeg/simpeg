@@ -83,8 +83,10 @@ class BaseSrc(survey.BaseSrc):
             cur = self.current
             interpolation_matrix = sim.mesh.get_interpolation_matrix(
                 loc, location_type="N"
-            ).toarray()
-            q = np.sum(cur[:, np.newaxis] * interpolation_matrix, axis=0)
+            )
+            q = np.asarray(
+                interpolation_matrix.T @ np.broadcast_to(cur, (loc.shape[0],))
+            ).ravel()
         return q
 
     def evalDeriv(self, sim):
