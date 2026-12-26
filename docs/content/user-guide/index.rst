@@ -27,6 +27,7 @@ For details on the available classes and functions in SimPEG, please visit the
 
   how-to-guide/choosing-solvers
   how-to-guide/move-mesh-to-survey.rst
+  how-to-guide/meta-simulations.rst
 
 .. toctree::
   :glob:
