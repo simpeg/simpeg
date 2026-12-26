@@ -825,11 +825,42 @@ class AlphasSmoothEstimate_ByEig(InversionDirective):
 
 
 class ScalingMultipleDataMisfits_ByEig(InversionDirective):
-    """
-    For multiple data misfits only: multiply each data misfit term
-    by the inverse of its highest eigenvalue and then
-    normalize the sum of the data misfit multipliers to one.
-    The highest eigenvalue are estimated through power iterations and Rayleigh quotient.
+    r"""Balance the initial data misfit terms in a joint inversion.
+
+    A data set with a large misfit curvature can dominate the first model
+    update. This directive scales each term by the inverse of its largest
+    Hessian eigenvalue at the starting model. Place it before
+    :class:`BetaEstimate_ByEig` to estimate beta using the scaled misfits.
+    Use :class:`JointScalingSchedule` to adjust the multipliers during the
+    inversion.
+
+    Parameters
+    ----------
+    chi0_ratio : array_like, optional
+        Relative importance of each data set, in the order of the misfit
+        terms. Defaults to the current data misfit multipliers. Equal ratios
+        give the scaled Hessians equal estimated largest eigenvalues.
+    n_pw_iter : int, optional
+        Requested number of power iterations. The directive currently uses
+        the default of four iterations in the eigenvalue estimator regardless
+        of this setting.
+    random_seed : None or :class:`~simpeg.typing.RandomSeed`, optional
+        Seed or generator for the initial vectors used in power iteration.
+        Use a fixed integer seed for reproducible estimates.
+
+    Notes
+    -----
+    Let :math:`r_i` be the ratio for data set :math:`i` and :math:`\lambda_i`
+    the largest eigenvalue of its data misfit Hessian, estimated using
+    :func:`simpeg.utils.eigenvalue_by_power_iteration`. For a combined data
+    misfit :math:`\phi_d = \sum_i \chi_i \phi_{d,i}`, the initial multipliers are
+
+    .. math::
+        \chi_i = \frac{r_i / \lambda_i}{\sum_j r_j / \lambda_j}.
+
+    The directive stores these multipliers in ``chi0`` and assigns them to
+    ``dmisfit.multipliers``. They sum to one, so multiplying all ratios by
+    the same positive factor leaves the result unchanged.
     """
 
     def __init__(
@@ -852,7 +883,7 @@ class ScalingMultipleDataMisfits_ByEig(InversionDirective):
 
     @property
     def chi0_ratio(self):
-        """the estimated Alpha_smooth is multiplied by this ratio (int or array)
+        """Relative importance of the data misfit terms before eigenvalue scaling.
 
         Returns
         -------
@@ -868,7 +899,7 @@ class ScalingMultipleDataMisfits_ByEig(InversionDirective):
 
     @property
     def n_pw_iter(self):
-        """Number of power iterations for estimation.
+        """Requested power iteration count, currently unused by the estimator.
 
         Returns
         -------
@@ -911,7 +942,7 @@ class ScalingMultipleDataMisfits_ByEig(InversionDirective):
     )
 
     def initialize(self):
-        """"""
+        """Set the initial multipliers of the combined data misfit."""
         rng = np.random.default_rng(seed=self.random_seed)
 
         if self.verbose:
@@ -948,11 +979,46 @@ class ScalingMultipleDataMisfits_ByEig(InversionDirective):
 
 
 class JointScalingSchedule(InversionDirective):
-    """
-    For multiple data misfits only: rebalance each data misfit term
-    during the inversion when some datasets are fit, and others not
-    using the ratios of current misfits and their respective target.
-    It implements the strategy described in https://doi.org/10.1093/gji/ggaa378.
+    r"""Rebalance data misfits as individual data sets reach their targets.
+
+    When some data sets are already fit, this directive adjusts the relative
+    influence of the remaining data sets on the next model update. Place
+    :class:`MultiTargetMisfits` before this directive in the directive list
+    so that the schedule uses the current misfits and their targets.
+
+    Parameters
+    ----------
+    warmingFactor : float, optional
+        Positive factor applied to the adjustment for terms above target.
+        Values greater than one increase the adjustment. Values below one
+        can reduce the relative weight of these terms. The default is one.
+    chimax : float, optional
+        Skip the update if any current multiplier is at or above this bound.
+    chimin : float, optional
+        Skip the update if any current multiplier is at or below this bound.
+        Neither bound clips the updated multipliers.
+    update_rate : int, optional
+        Check for an update at positive multiples of this iteration interval.
+        The default is every iteration.
+
+    Notes
+    -----
+    Let :math:`d_i` be the misfit of data set :math:`i` before applying its
+    multiplier :math:`\chi_i`, and let :math:`t_i` be its target. An update
+    requires at least one misfit strictly below target and another strictly
+    above target. The schedule multiplies each :math:`\chi_i` for which
+    :math:`d_i > t_i` by the same factor
+
+    .. math::
+        f = w \, \mathrm{median}_{j:\,d_j \leq t_j}
+            \left(\frac{t_j}{d_j}\right),
+
+    where :math:`w` is ``warmingFactor``. It then normalizes all multipliers
+    to sum to one. For example, if one of two data sets is at half its target
+    and the other is above target, the default schedule doubles the second
+    multiplier relative to the first.
+
+    For a description of the strategy, see https://doi.org/10.1093/gji/ggaa378.
     """
 
     def __init__(
@@ -967,7 +1033,7 @@ class JointScalingSchedule(InversionDirective):
 
     @property
     def mode(self):
-        """The type of update to perform.
+        """Two if any misfit is below target, otherwise one.
 
         Returns
         -------
@@ -997,7 +1063,7 @@ class JointScalingSchedule(InversionDirective):
 
     @property
     def chimax(self):
-        """Maximum chi factor.
+        """Exclusive upper bound on current multipliers for an update.
 
         Returns
         -------
@@ -1011,7 +1077,7 @@ class JointScalingSchedule(InversionDirective):
 
     @property
     def chimin(self):
-        """Minimum chi factor.
+        """Exclusive lower bound on current multipliers for an update.
 
         Returns
         -------
@@ -1186,6 +1252,66 @@ class TargetMisfit(InversionDirective):
 
 
 class MultiTargetMisfits(InversionDirective):
+    r"""Stop a joint inversion when each data set meets its own target.
+
+    Checking each misfit separately prevents a good fit to one data set from
+    masking a poor fit to another. For petrophysically and geologically guided
+    inversion (PGI), the stopping rule can also test the petrophysical
+    smallness and the parameters of the Gaussian mixture model (GMM).
+
+    Parameters
+    ----------
+    WeightsInTarget : bool, optional
+        Include external weights when evaluating PGI smallness. The default
+        is False.
+    chifact : float or array_like, optional
+        Scale all data misfit targets by one factor or supply one factor per
+        data set. Larger values relax the fit required to stop.
+    phi_d_star : array_like, optional
+        Base target for each misfit, in the order of the data misfit terms.
+        Defaults to the number of data in each survey.
+    TriggerSmall : bool, optional
+        Test PGI smallness when available. Set to False to check only the
+        data misfits with the default ``TriggerTheta``.
+    chiSmall : float, optional
+        Scale the petrophysical smallness target. Larger values relax this
+        stopping criterion.
+    phi_ms_star : float, optional
+        Base smallness target for approximate PGI evaluation. Defaults to
+        the number of model parameters. For non-approximate evaluation,
+        the directive estimates this value from samples of the current GMM.
+    TriggerTheta : bool, optional
+        Compare the current GMM parameters to their reference values.
+        This requires a reference GMM and is disabled by default.
+    ToleranceTheta : float, optional
+        Maximum allowed relative difference in GMM parameters.
+    distance_norm : float, optional
+        Order of the norm used to measure relative differences in GMM
+        parameters. Defaults to the infinity norm.
+
+    Notes
+    -----
+    At the end of each iteration, the directive evaluates each misfit
+    :math:`\phi_{d,i}` at the current model :math:`\mathbf{m}` without the
+    multiplier used to combine the terms. The data misfit test (``DM``)
+    passes when
+
+    .. math::
+        \phi_{d,i}(\mathbf{m}) < t_i = c_i \phi_{d,i}^{*}
+        \quad \text{for every data set } i,
+
+    where :math:`c_i` is ``chifact`` and :math:`\phi_{d,i}^{*}` is
+    ``phi_d_star`` for data set :math:`i`. :class:`JointScalingSchedule`
+    uses these same misfits (``dmlist``) and targets (``DMtarget``).
+
+    The smallness test (``CL``) passes when PGI smallness is at most
+    ``chiSmall * phi_ms_star``. The GMM test (``DP``) takes the largest
+    norm of the relative differences in means, covariances and proportions
+    and requires it to be at most ``ToleranceTheta``. Disabled tests count
+    as passed. When all three tests pass, ``AllStop`` is True and the
+    directive asks the optimizer to stop before the next iteration.
+    """
+
     def __init__(
         self,
         WeightsInTarget=False,
@@ -1236,7 +1362,7 @@ class MultiTargetMisfits(InversionDirective):
 
     @property
     def chifact(self):
-        """The a multiplier for the target Geophysical data misfit value.
+        """Scale factors for the geophysical data misfit targets.
 
         The target value is `chifact` times `phi_d_star`
 
@@ -1253,13 +1379,13 @@ class MultiTargetMisfits(InversionDirective):
 
     @property
     def phi_d_star(self):
-        """The target phi_d value for the Geophysical data misfit.
+        """Base targets for the geophysical data misfits.
 
         The target value is `chifact` times `phi_d_star`
 
         Returns
         -------
-        float
+        numpy.ndarray
         """
         # phid = || dpred - dobs||^2
         if getattr(self, "_phi_d_star", None) is None:
@@ -1283,7 +1409,7 @@ class MultiTargetMisfits(InversionDirective):
 
     @property
     def chiSmall(self):
-        """The a multiplier for the target petrophysical misfit value.
+        """Scale factor for the petrophysical smallness target.
 
         The target value is `chiSmall` times `phi_ms_star`
 
@@ -1456,7 +1582,7 @@ class MultiTargetMisfits(InversionDirective):
 
     @property
     def CL(self):
-        """Whether the petrophysical misfit target was satisified.
+        """Whether the petrophysical misfit target was satisfied.
 
         Returns
         -------
@@ -1466,7 +1592,7 @@ class MultiTargetMisfits(InversionDirective):
 
     @property
     def DP(self):
-        """Whether the GMM misfit was below the threshold.
+        """Whether the GMM misfit was within tolerance.
 
         Returns
         -------
@@ -1487,6 +1613,7 @@ class MultiTargetMisfits(InversionDirective):
 
     @property
     def DMtarget(self):
+        """Data misfit targets after applying ``chifact``."""
         if getattr(self, "_DMtarget", None) is None:
             self._DMtarget = self.chifact * self.phi_d_star
         return self._DMtarget
@@ -1497,6 +1624,7 @@ class MultiTargetMisfits(InversionDirective):
 
     @property
     def CLtarget(self):
+        """Petrophysical smallness target after applying ``chiSmall``."""
         if not getattr(self.pgi_smallness, "approx_eval", True):
             # if nonlinear prior, compute targer numerically at each GMM update
             samples, _ = self.pgi_smallness.gmm.sample(
