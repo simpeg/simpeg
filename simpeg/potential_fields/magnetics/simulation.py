@@ -1167,13 +1167,19 @@ class Simulation3DIntegral(BasePFSimulation):
         diagonal = np.zeros(n_columns, dtype=np.float64)
 
         # Start filling the diagonal array
+        index_offset = 0
         for components, receivers in self._get_components_and_receivers():
             if not CHOCLO_SUPPORTED_COMPONENTS.issuperset(components):
                 raise NotImplementedError(
                     f"Other components besides {CHOCLO_SUPPORTED_COMPONENTS} "
                     "aren't implemented yet."
                 )
-            for component in components:
+            n_components = len(components)
+            n_rows = n_components * receivers.shape[0]
+            for i, component in enumerate(components):
+                vector_slice = slice(
+                    index_offset + i, index_offset + n_rows, n_components
+                )
                 if component == "tmi":
                     diagonal_gtg_func = NUMBA_FUNCTIONS_3D["diagonal_gtg"]["tmi"][
                         self.numba_parallel
@@ -1185,7 +1191,7 @@ class Simulation3DIntegral(BasePFSimulation):
                         regional_field,
                         constant_factor,
                         scalar_model,
-                        weights,
+                        weights[vector_slice],
                         diagonal,
                     )
                 elif component in ("tmi_x", "tmi_y", "tmi_z"):
@@ -1208,7 +1214,7 @@ class Simulation3DIntegral(BasePFSimulation):
                         kernel_yz,
                         constant_factor,
                         scalar_model,
-                        weights,
+                        weights[vector_slice],
                         diagonal,
                     )
                 else:
@@ -1226,9 +1232,10 @@ class Simulation3DIntegral(BasePFSimulation):
                         kernel_z,
                         constant_factor,
                         scalar_model,
-                        weights,
+                        weights[vector_slice],
                         diagonal,
                     )
+            index_offset += n_rows
         return diagonal
 
 
@@ -1585,13 +1592,19 @@ class SimulationEquivalentSourceLayer(
         n_columns = self.nC if scalar_model else 3 * self.nC
         diagonal = np.zeros(n_columns, dtype=np.float64)
         # Start filling the diagonal array
+        index_offset = 0
         for components, receivers in self._get_components_and_receivers():
             if not CHOCLO_SUPPORTED_COMPONENTS.issuperset(components):
                 raise NotImplementedError(
                     f"Other components besides {CHOCLO_SUPPORTED_COMPONENTS} "
                     "aren't implemented yet."
                 )
-            for component in components:
+            n_components = len(components)
+            n_rows = n_components * receivers.shape[0]
+            for i, component in enumerate(components):
+                vector_slice = slice(
+                    index_offset + i, index_offset + n_rows, n_components
+                )
                 if component == "tmi":
                     diagonal_gtg_func = NUMBA_FUNCTIONS_2D["diagonal_gtg"]["tmi"][
                         self.numba_parallel
@@ -1604,7 +1617,7 @@ class SimulationEquivalentSourceLayer(
                         regional_field,
                         constant_factor,
                         scalar_model,
-                        weights,
+                        weights[vector_slice],
                         diagonal,
                     )
                 elif component in ("tmi_x", "tmi_y", "tmi_z"):
@@ -1628,7 +1641,7 @@ class SimulationEquivalentSourceLayer(
                         kernel_yz,
                         constant_factor,
                         scalar_model,
-                        weights,
+                        weights[vector_slice],
                         diagonal,
                     )
                 else:
@@ -1647,9 +1660,10 @@ class SimulationEquivalentSourceLayer(
                         kernel_z,
                         constant_factor,
                         scalar_model,
-                        weights,
+                        weights[vector_slice],
                         diagonal,
                     )
+            index_offset += n_rows
         return diagonal
 
 

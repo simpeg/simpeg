@@ -707,8 +707,14 @@ class Simulation3DIntegral(BasePFSimulation):
         # Allocate array for the diagonal of G.T @ G
         diagonal = np.zeros(self.nC, dtype=np.float64)
         # Start filling the diagonal array
+        index_offset = 0
         for components, receivers in self._get_components_and_receivers():
-            for component in components:
+            n_components = len(components)
+            n_rows = n_components * receivers.shape[0]
+            for i, component in enumerate(components):
+                vector_slice = slice(
+                    index_offset + i, index_offset + n_rows, n_components
+                )
                 kernel_func = CHOCLO_KERNELS[component]
                 conversion_factor = _get_conversion_factor(component)
                 diagonal_gtg_func(
@@ -717,9 +723,10 @@ class Simulation3DIntegral(BasePFSimulation):
                     active_cell_nodes,
                     kernel_func,
                     constants.G * conversion_factor,
-                    weights,
+                    weights[vector_slice],
                     diagonal,
                 )
+            index_offset += n_rows
         return diagonal
 
 
@@ -921,8 +928,14 @@ class SimulationEquivalentSourceLayer(
         # Allocate array for the diagonal of G.T @ G
         diagonal = np.zeros(self.nC, dtype=np.float64)
         # Start filling the diagonal array
+        index_offset = 0
         for components, receivers in self._get_components_and_receivers():
-            for component in components:
+            n_components = len(components)
+            n_rows = n_components * receivers.shape[0]
+            for i, component in enumerate(components):
+                vector_slice = slice(
+                    index_offset + i, index_offset + n_rows, n_components
+                )
                 choclo_forward_func = CHOCLO_FORWARD_FUNCS[component]
                 conversion_factor = _get_conversion_factor(component)
                 diagonal_gtg_func(
@@ -932,9 +945,10 @@ class SimulationEquivalentSourceLayer(
                     self.cell_z_bottom,
                     choclo_forward_func,
                     conversion_factor,
-                    weights,
+                    weights[vector_slice],
                     diagonal,
                 )
+            index_offset += n_rows
         return diagonal
 
 
