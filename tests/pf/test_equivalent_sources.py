@@ -2,6 +2,7 @@ import pytest
 
 from collections.abc import Iterable
 import numpy as np
+import scipy.sparse
 from discretize import TensorMesh
 from discretize.utils import mesh_builder_xyz, mkvc
 import simpeg
@@ -592,10 +593,12 @@ class TestGravityEquivalentSourcesForwardOnly:
         )
         # Compare predictions of both simulations
         model = get_block_model(tensor_mesh, 2.67)
-        gtgdiag_ram = eqs_ram.getJtJdiag(model)
-        gtgdiag_linop = eqs_forward_only.getJtJdiag(model)
-        atol = np.max(np.abs(gtgdiag_ram)) * 1e-7
-        np.testing.assert_allclose(gtgdiag_ram, gtgdiag_linop, atol=atol)
+        weights = scipy.sparse.diags(np.arange(1.0, gravity_survey.nD + 1))
+        for kwargs in ({}, {"W": weights}):
+            gtgdiag_ram = eqs_ram.getJtJdiag(model, **kwargs)
+            gtgdiag_linop = eqs_forward_only.getJtJdiag(model, **kwargs)
+            atol = np.max(np.abs(gtgdiag_ram)) * 1e-7
+            np.testing.assert_allclose(gtgdiag_ram, gtgdiag_linop, atol=atol)
 
 
 class TestMagneticEquivalentSourcesForward:
@@ -1136,7 +1139,9 @@ class TestMagneticEquivalentSourcesForwardOnly:
             if model_type == "scalar"
             else get_block_model(tensor_mesh, (0.2e-3, -0.1e-3, 0.5e-3))
         )
-        gtgdiag_ram = eqs_ram.getJtJdiag(model)
-        gtgdiag_linop = eqs_forward_only.getJtJdiag(model)
-        atol = np.max(np.abs(gtgdiag_ram)) * 1e-7
-        np.testing.assert_allclose(gtgdiag_ram, gtgdiag_linop, atol=atol)
+        weights = scipy.sparse.diags(np.arange(1.0, magnetic_survey.nD + 1))
+        for kwargs in ({}, {"W": weights}):
+            gtgdiag_ram = eqs_ram.getJtJdiag(model, **kwargs)
+            gtgdiag_linop = eqs_forward_only.getJtJdiag(model, **kwargs)
+            atol = np.max(np.abs(gtgdiag_ram)) * 1e-7
+            np.testing.assert_allclose(gtgdiag_ram, gtgdiag_linop, atol=atol)

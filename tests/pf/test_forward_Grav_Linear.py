@@ -887,3 +887,47 @@ class TestConversionFactor:
         component = "invalid-component"
         with pytest.raises(ValueError, match=f"Invalid component '{component}'"):
             gravity.simulation._get_conversion_factor(component)
+
+
+class TestJtJdiagWeights:
+    """
+    Test weighted ``getJtJdiag`` with several components and receivers.
+    """
+
+    @pytest.fixture
+    def mesh(self):
+        return discretize.TensorMesh([4 * [10.0], 3 * [10.0], 2 * [10.0]], "CCN")
+
+    @pytest.fixture
+    def survey(self):
+        x = np.linspace(-15.0, 15.0, 4)
+        first = np.column_stack([x, 0.5 * x, np.full_like(x, 5.0)])
+        second = np.column_stack([x[:3], -x[:3], np.full(3, 8.0)])
+        receivers = [
+            gravity.Point(first, components=["gz", "gzz"]),
+            gravity.Point(second, components=["gx", "gxy", "gz"]),
+        ]
+        return gravity.Survey(gravity.SourceField(receiver_list=receivers))
+
+    @pytest.mark.parametrize("parallel", [True, False], ids=("parallel", "serial"))
+    def test_forward_only_vs_ram(self, mesh, survey, parallel):
+        """
+        Each weight must be applied to its own datum, also without building G.
+        """
+        n_params = mesh.n_cells
+        simulation, simulation_ram = (
+            gravity.simulation.Simulation3DIntegral(
+                survey=survey,
+                mesh=mesh,
+                rhoMap=maps.IdentityMap(nP=n_params),
+                store_sensitivities=store,
+                engine="choclo",
+                numba_parallel=parallel,
+            )
+            for store in ("forward_only", "ram")
+        )
+        model = np.ones(n_params)
+        weights = diags(np.arange(1.0, survey.nD + 1))
+        expected = simulation_ram.getJtJdiag(model, W=weights)
+        result = simulation.getJtJdiag(model, W=weights)
+        np.testing.assert_allclose(result, expected, rtol=1e-4)

@@ -1752,3 +1752,52 @@ class TestJacobianAmplitudeData(BaseFixtures):
 
         atol = np.max(np.abs(result)) * self.atol_ratio
         np.testing.assert_allclose(result, expected, atol=atol)
+
+
+class TestJtJdiagWeights:
+    """
+    Test weighted ``getJtJdiag`` with several components and receivers.
+    """
+
+    @pytest.fixture
+    def mesh(self):
+        return discretize.TensorMesh([4 * [10.0], 3 * [10.0], 2 * [10.0]], "CCN")
+
+    @pytest.fixture
+    def survey(self):
+        x = np.linspace(-15.0, 15.0, 4)
+        first = np.column_stack([x, 0.5 * x, np.full_like(x, 5.0)])
+        second = np.column_stack([x[:3], -x[:3], np.full(3, 8.0)])
+        receivers = [
+            mag.Point(first, components=["tmi", "bx"]),
+            mag.Point(second, components=["bz", "tmi_x", "by"]),
+        ]
+        source_field = mag.UniformBackgroundField(
+            receiver_list=receivers, amplitude=50_000, inclination=60, declination=10
+        )
+        return mag.Survey(source_field)
+
+    @pytest.mark.parametrize("parallel", [True, False], ids=("parallel", "serial"))
+    @pytest.mark.parametrize("model_type", ["scalar", "vector"])
+    def test_forward_only_vs_ram(self, mesh, survey, parallel, model_type):
+        """
+        Each weight must be applied to its own datum, also without building G.
+        """
+        n_params = mesh.n_cells if model_type == "scalar" else 3 * mesh.n_cells
+        simulation, simulation_ram = (
+            mag.simulation.Simulation3DIntegral(
+                survey=survey,
+                mesh=mesh,
+                chiMap=maps.IdentityMap(nP=n_params),
+                store_sensitivities=store,
+                engine="choclo",
+                numba_parallel=parallel,
+                model_type=model_type,
+            )
+            for store in ("forward_only", "ram")
+        )
+        model = np.ones(n_params)
+        weights = diags(np.arange(1.0, survey.nD + 1))
+        expected = simulation_ram.getJtJdiag(model, W=weights)
+        result = simulation.getJtJdiag(model, W=weights)
+        np.testing.assert_allclose(result, expected, rtol=1e-4)
